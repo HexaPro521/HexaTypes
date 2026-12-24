@@ -130,7 +130,7 @@ fn typing_and_shortcuts() {
     r.key(CTRL, Key::Home);
     // Without a selection, copy takes the line and paste puts it above.
     r.step(vec![Event::Copy]);
-    assert_eq!(r.copied, "one\r\n");
+    assert_eq!(r.copied, if cfg!(windows) { "one\r\n" } else { "one\n" });
     r.key(NONE, Key::End);
     r.step(vec![Event::Paste("one\n".into())]);
     assert_eq!(r.body(), "one\none\ntwo\n");
@@ -482,4 +482,18 @@ fn interface_symbols_have_glyphs() {
     let missing: String = "↑↓×•●“”…·".chars().filter(|c| !r.ctx.fonts_mut(|f| f.has_glyph(&font, *c))).collect();
     assert_eq!(missing, "");
     r.finish();
+}
+
+/// Needs a desktop and replaces the clipboard: cargo test system_clipboard -- --ignored
+#[test]
+#[ignore]
+fn system_clipboard() {
+    use egui_winit::clipboard::Clipboard;
+    // SAFETY: without a window handle there is nothing to outlive.
+    let new = || unsafe { Clipboard::new(None) };
+    let mut a = new();
+    a.set_text("from HexaTypes é日".into());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // A second connection, like another program has.
+    assert_eq!(new().get().as_deref(), Some("from HexaTypes é日"));
 }

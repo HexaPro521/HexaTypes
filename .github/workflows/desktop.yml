@@ -1,0 +1,71 @@
+# Tests and builds the desktop programs. Runs by hand only, because Mac time is costly on private repositories:
+#   gh workflow run desktop.yml --ref <branch>
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-macos]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  linux:
+    # The oldest system in use decides which distributions can run the result.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0 desktop-file-utils
+      - run: cargo test --locked
+      - run: xvfb-run -a cargo test --locked system_clipboard -- --ignored
+      - name: Build
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=."
+          cargo build --release --locked
+          desktop-file-validate packaging/hexatypes.desktop
+          sh packaging/linux.sh target/release/hexatypes out
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: out/* }
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+      - run: cargo test --locked system_clipboard -- --ignored
+      - name: Build
+        shell: bash
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$HOME")=~ --remap-path-prefix=$(cygpath -w "$PWD")=."
+          cargo build --release --locked
+          mkdir out
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cp target/release/hexatypes.exe "out/HexaTypes-$version-windows-x64.exe"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out/* }
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo test --locked
+      - run: cargo test --locked system_clipboard -- --ignored
+      - name: Build
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=."
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+          mkdir -p out
+          lipo -create -output hexatypes target/{aarch64,x86_64}-apple-darwin/release/hexatypes
+          sh packaging/macos.sh hexatypes out
+      - name: Try the app
+        run: sh packaging/try-macos.sh out/HexaTypes.app shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: macos-shots, path: shots/* }
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: out/*.dmg }

@@ -42,7 +42,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeChoice::System,
-            font: "Cascadia Mono".into(),
+            font: crate::theme::FONTS[0].0.into(),
             font_size: 14.0,
             tab: 4,
             spaces: true,

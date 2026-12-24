@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
 use eframe::egui::{self, Color32, CornerRadius, FontId, Stroke, TextStyle};
 
 use crate::syntax::Tok;
@@ -125,25 +129,79 @@ pub fn set_touch(ctx: &egui::Context, on: bool) {
     });
 }
 
-/// Monospace fonts offered in the settings: label and file in the Windows font folder.
-pub const FONTS: [(&str, &str); 5] = [
-    ("Cascadia Mono", "CascadiaMono.ttf"),
-    ("Cascadia Code", "CascadiaCode.ttf"),
-    ("Consolas", "consola.ttf"),
-    ("Courier New", "cour.ttf"),
-    ("Lucida Console", "lucon.ttf"),
-];
+/// Monospace fonts offered in the settings: label and file name.
+pub const FONTS: &[(&str, &str)] = if cfg!(target_os = "macos") {
+    &[
+        ("Menlo", "Menlo.ttc"),
+        ("SF Mono", "SFNSMono.ttf"),
+        ("Monaco", "Monaco.ttf"),
+        ("Courier New", "Courier New.ttf"),
+        ("Hack", BUILT_IN),
+    ]
+} else if cfg!(target_os = "linux") {
+    &[
+        ("Hack", BUILT_IN),
+        ("Adwaita Mono", "AdwaitaMono-Regular.ttf"),
+        ("DejaVu Sans Mono", "DejaVuSansMono.ttf"),
+        ("Fira Code", "FiraCode-Regular.ttf"),
+        ("JetBrains Mono", "JetBrainsMono-Regular.ttf"),
+        ("Liberation Mono", "LiberationMono-Regular.ttf"),
+        ("Noto Sans Mono", "NotoSansMono-Regular.ttf"),
+        ("Ubuntu Mono", "UbuntuMono-R.ttf"),
+    ]
+} else {
+    &[
+        ("Cascadia Mono", "CascadiaMono.ttf"),
+        ("Cascadia Code", "CascadiaCode.ttf"),
+        ("Consolas", "consola.ttf"),
+        ("Courier New", "cour.ttf"),
+        ("Lucida Console", "lucon.ttf"),
+    ]
+};
+/// Comes with egui.
+const BUILT_IN: &str = "";
 
-fn font_file(name: &str) -> std::path::PathBuf {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    std::path::Path::new(&root).join("Fonts").join(name)
+/// All font files of the system by name. Linux sorts them into folders, so look there too.
+fn font_files() -> &'static HashMap<String, PathBuf> {
+    static FILES: OnceLock<HashMap<String, PathBuf>> = OnceLock::new();
+    fn scan(dir: &Path, depth: usize, out: &mut HashMap<String, PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if depth > 0 && p.is_dir() {
+                scan(&p, depth - 1, out);
+            } else if let Some(n) = p.file_name() {
+                out.entry(n.to_string_lossy().to_lowercase()).or_insert(p);
+            }
+        }
+    }
+    FILES.get_or_init(|| {
+        let mut out = HashMap::new();
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        if cfg!(windows) {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+            scan(&Path::new(&root).join("Fonts"), 0, &mut out);
+        } else if cfg!(target_os = "macos") {
+            for d in ["/System/Library/Fonts", "/Library/Fonts"] {
+                scan(Path::new(d), 1, &mut out);
+            }
+            scan(&home.join("Library/Fonts"), 1, &mut out);
+        } else if cfg!(target_os = "linux") {
+            for d in ["/usr/share/fonts", "/usr/local/share/fonts"] {
+                scan(Path::new(d), 4, &mut out);
+            }
+            for d in [".local/share/fonts", ".fonts"] {
+                scan(&home.join(d), 4, &mut out);
+            }
+        }
+        out
+    })
 }
 
 pub fn font_exists(file: &str) -> bool {
-    font_file(file).exists()
+    file == BUILT_IN || font_files().contains_key(&file.to_lowercase())
 }
 
-/// Uses the chosen editor font and Segoe UI, falling back to the bundled fonts.
+/// Uses the chosen editor font and the system's interface font, falling back to the bundled fonts.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_fonts(ctx: &egui::Context, mono: &str) {
     use egui::{FontData, FontDefinitions, FontFamily};
@@ -151,18 +209,20 @@ pub fn load_fonts(ctx: &egui::Context, mono: &str) {
 
     let mut defs = FontDefinitions::default();
     let mut add = |file: &str, family: FontFamily| {
-        if let Ok(bytes) = std::fs::read(font_file(file)) {
+        if let Some(Ok(bytes)) = font_files().get(&file.to_lowercase()).map(std::fs::read) {
             defs.font_data.insert(file.to_owned(), Arc::new(FontData::from_owned(bytes)));
             defs.families.entry(family).or_default().insert(0, file.to_owned());
             return true;
         }
         false
     };
-    add("segoeui.ttf", FontFamily::Proportional);
+    add(if cfg!(target_os = "macos") { "SFNS.ttf" } else { "segoeui.ttf" }, FontFamily::Proportional);
     let chosen = FONTS.iter().find(|f| f.0 == mono);
-    if !chosen.is_some_and(|f| add(f.1, FontFamily::Monospace)) {
-        add("consola.ttf", FontFamily::Monospace);
+    if !chosen.is_some_and(|f| f.1 == BUILT_IN || add(f.1, FontFamily::Monospace)) {
+        add(if cfg!(target_os = "macos") { "Menlo.ttc" } else { "consola.ttf" }, FontFamily::Monospace);
     }
+    // Has the arrows and dots of the interface, which the bundled interface font lacks.
+    defs.families.entry(FontFamily::Proportional).or_default().push("Hack".into());
     ctx.set_fonts(defs);
 }
 

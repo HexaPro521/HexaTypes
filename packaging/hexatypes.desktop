@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=HexaTypes
+GenericName=Text Editor
+Comment=Edit text files
+Exec=hexatypes %F
+Icon=hexatypes
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=text;editor;code;
+StartupWMClass=hexatypes
+MimeType=text/plain;text/markdown;text/css;text/csv;text/html;text/xml;text/javascript;text/x-c;text/x-c++;text/x-python;text/x-java;text/rust;application/json;application/xml;application/toml;application/yaml;application/x-shellscript;inode/directory;

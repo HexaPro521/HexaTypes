@@ -1550,7 +1550,7 @@ impl App {
                     ui.ctx().copy_text(p.display().to_string());
                     ui.close();
                 }
-                if ui.button("Show in File Explorer").clicked() {
+                if ui.button(commands::REVEAL).clicked() {
                     reveal(&p);
                     ui.close();
                 }
@@ -1643,7 +1643,7 @@ impl App {
                 Modal::About => ask(
                     ui,
                     "HexaTypes".into(),
-                    concat!("Version ", env!("CARGO_PKG_VERSION"), "\nA fast text editor for Windows, Android and the web."),
+                    concat!("Version ", env!("CARGO_PKG_VERSION"), "\nA fast text editor for Windows, macOS, Linux, Android and the web."),
                     &["OK"],
                 ),
             }
@@ -1719,7 +1719,7 @@ impl App {
             egui::ComboBox::from_id_salt("font").selected_text(&s.font).show_ui(ui, |ui| {
                 for (name, file) in theme::FONTS {
                     if theme::font_exists(file) {
-                        ui.selectable_value(&mut s.font, name.to_owned(), name);
+                        ui.selectable_value(&mut s.font, (*name).to_owned(), *name);
                     }
                 }
             });

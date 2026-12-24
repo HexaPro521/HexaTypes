@@ -189,7 +189,7 @@ pub fn show(ui: &mut Ui, id: Id, buf: &mut Buffer, view: &mut View, cfg: &Config
                     2 => (buf.word_at(pos), 2),
                     _ => (whole, 3),
                 };
-                let base = if mods.alt { buf.sels.clone() } else { vec![] };
+                let base = if mods.alt || mods.command { buf.sels.clone() } else { vec![] };
                 let origin = if mods.shift && unit == 1 { buf.main().anchor..buf.main().anchor } else { origin };
                 view.drag = Some(Drag::Text { origin, unit, base });
             }
@@ -408,12 +408,19 @@ fn on_event(ui: &Ui, e: Event, buf: &mut Buffer, view: &mut View, cfg: &Config, 
 }
 
 fn on_key(key: Key, m: Modifiers, buf: &mut Buffer, view: &mut View, syn: &Syntax) {
-    if m.alt {
+    // Macs move by words with Option, and to the ends of lines with Command.
+    let mac = crate::commands::mac();
+    let (word, line) = if mac { (m.alt, m.command) } else { (m.ctrl, false) };
+    if if mac { m.ctrl } else { m.alt } {
         return;
     }
-    let (c, page) = (m.ctrl, view.page);
+    let (c, page) = (word || line, view.page);
     let mv = |a, b| Some(if c { a } else { b });
     let motion = match key {
+        Key::ArrowUp if line => Some(Motion::DocStart),
+        Key::ArrowDown if line => Some(Motion::DocEnd),
+        Key::ArrowLeft if line => Some(Motion::Home),
+        Key::ArrowRight if line => Some(Motion::End),
         Key::ArrowUp | Key::ArrowDown if c => {
             view.scroll += if key == Key::ArrowUp { -1.0 } else { 1.0 };
             return;
@@ -440,6 +447,7 @@ fn on_key(key: Key, m: Modifiers, buf: &mut Buffer, view: &mut View, syn: &Synta
         return;
     }
     match key {
+        Key::Backspace if line => buf.delete(Motion::Home),
         Key::Backspace => buf.delete(if c { Motion::WordLeft } else { Motion::Left }),
         Key::Delete => buf.delete(if c { Motion::WordRight } else { Motion::Right }),
         Key::Enter => buf.newline(syn),

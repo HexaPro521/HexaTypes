@@ -1,8 +1,7 @@
-//! Windows: session files, unsaved-text backups, file watching and single instance.
+//! Windows, macOS and Linux: session files, unsaved-text backups, file watching and single instance.
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -78,30 +77,53 @@ pub enum Instance {
 }
 
 pub fn single_instance(dir: &Path, files: &[PathBuf]) -> std::io::Result<Instance> {
-    const SHARING_VIOLATION: i32 = 32;
     fs::create_dir_all(dir.join("inbox"))?;
-    let lock = OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(dir.join("lock"));
-    match lock {
-        Ok(f) => {
+    // Unsaved text is nobody else's business.
+    #[cfg(unix)]
+    fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    match lock(&dir.join("lock"))? {
+        Some(f) => {
             for e in fs::read_dir(dir.join("inbox"))?.flatten() {
                 let _ = fs::remove_file(e.path());
             }
             Ok(Instance::First(Some(f)))
         }
-        Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => {
+        None => {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos());
             let name = dir.join("inbox").join(format!("{}-{nanos}", std::process::id()));
             fs::write(name.with_extension("tmp"), serde_json::to_vec(files)?)?;
             // Let the running window come to the front.
+            #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX);
             }
             fs::rename(name.with_extension("tmp"), name.with_extension("json"))?;
             Ok(Instance::Forwarded)
         }
+    }
+}
+
+/// The locked file, or `None` if another process has it. The system frees it when we end.
+#[cfg(windows)]
+fn lock(path: &Path) -> std::io::Result<Option<File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARING_VIOLATION: i32 = 32;
+    match OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(path) {
+        Ok(f) => Ok(Some(f)),
+        Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(unix)]
+fn lock(path: &Path) -> std::io::Result<Option<File>> {
+    let f = OpenOptions::new().write(true).create(true).truncate(false).open(path)?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(e),
     }
 }
 

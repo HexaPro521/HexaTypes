@@ -139,6 +139,7 @@ impl App {
         let settings: Settings = serde_json::from_str(&text(boot, "settings")).unwrap_or_default();
         let saved: Session = serde_json::from_str(&text(boot, "session")).unwrap_or_default();
         let mut app = Self::build(ctx, settings, &saved, Platform::default());
+        commands::set_mac(ctx.os().is_mac());
         app.touch = number(boot, "touch") > 0.0;
         theme::set_touch(ctx, app.touch);
         if number(boot, "width") < 600.0 || first {

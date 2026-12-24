@@ -1,5 +1,7 @@
 //! Every command with its name and shortcut. Menus, the palette and the keyboard use this table.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use eframe::egui::{Key, Modifiers};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -16,6 +18,21 @@ pub enum Cmd {
 const C: u8 = 1;
 const S: u8 = 2;
 const A: u8 = 4;
+/// The Control key of a Mac, where C stands for Command.
+const M: u8 = 8;
+
+/// Tests use the shortcuts of the other systems everywhere.
+static MAC: AtomicBool = AtomicBool::new(cfg!(all(target_os = "macos", not(test))));
+
+pub fn mac() -> bool {
+    MAC.load(Ordering::Relaxed)
+}
+
+/// The website learns the system from the browser.
+#[cfg(target_arch = "wasm32")]
+pub fn set_mac(on: bool) {
+    MAC.store(on, Ordering::Relaxed);
+}
 
 pub struct Def {
     pub cmd: Cmd,
@@ -32,6 +49,14 @@ const fn e(cmd: Cmd, name: &'static str, keys: &'static [(u8, Key)]) -> Def {
     Def { cmd, name, keys, global: false }
 }
 
+pub const REVEAL: &str = if cfg!(target_os = "macos") {
+    "Show in Finder"
+} else if cfg!(target_os = "linux") {
+    "Show in File Manager"
+} else {
+    "Show in File Explorer"
+};
+
 pub static ALL: &[Def] = &[
     g(Cmd::New, "New File", &[(C, Key::N), (C, Key::T), (A, Key::N)]),
     g(Cmd::Open, "Open File…", &[(C, Key::O)]),
@@ -45,7 +70,7 @@ pub static ALL: &[Def] = &[
     g(Cmd::CloseOthers, "Close Other Tabs", &[]),
     g(Cmd::CloseAll, "Close All Tabs", &[]),
     g(Cmd::Reopen, "Reopen Closed File", &[(C | S, Key::T), (A, Key::T)]),
-    g(Cmd::Exit, "Exit", &[(A, Key::F4)]),
+    g(Cmd::Exit, if cfg!(target_os = "macos") { "Quit" } else { "Exit" }, &[(A, Key::F4)]),
     g(Cmd::NextTab, "Next Tab", &[(C, Key::Tab), (C, Key::PageDown), (A, Key::PageDown)]),
     g(Cmd::PrevTab, "Previous Tab", &[(C | S, Key::Tab), (C, Key::PageUp), (A, Key::PageUp)]),
     e(Cmd::Undo, "Undo", &[(C, Key::Z)]),
@@ -98,8 +123,26 @@ pub static ALL: &[Def] = &[
     g(Cmd::FullScreen, "Full Screen", &[(0, Key::F11)]),
     g(Cmd::Settings, "Settings…", &[(C, Key::Comma)]),
     g(Cmd::CopyPath, "Copy File Path", &[]),
-    g(Cmd::Reveal, "Show in File Explorer", &[]),
+    g(Cmd::Reveal, REVEAL, &[]),
     g(Cmd::About, "About HexaTypes", &[]),
+];
+
+/// Where Macs differ. Option with a letter types characters there, and Cmd+H hides the app.
+static ON_MAC: &[(Cmd, &[(u8, Key)])] = &[
+    (Cmd::New, &[(C, Key::N), (C, Key::T), (M, Key::N)]),
+    (Cmd::Close, &[(C, Key::W), (M, Key::W)]),
+    (Cmd::Reopen, &[(C | S, Key::T), (M | S, Key::T)]),
+    (Cmd::Exit, &[(C, Key::Q)]),
+    (Cmd::NextTab, &[(M, Key::Tab), (A, Key::PageDown)]),
+    (Cmd::PrevTab, &[(M | S, Key::Tab), (A, Key::PageUp)]),
+    (Cmd::Redo, &[(C | S, Key::Z)]),
+    (Cmd::Replace, &[(C | A, Key::F)]),
+    (Cmd::FindNext, &[(C, Key::G), (0, Key::F3)]),
+    (Cmd::FindPrev, &[(C | S, Key::G), (S, Key::F3)]),
+    (Cmd::GotoLine, &[(M, Key::G)]),
+    (Cmd::SplitLines, &[]),
+    (Cmd::Wrap, &[]),
+    (Cmd::FullScreen, &[(C | M, Key::F)]),
 ];
 
 pub fn def(cmd: Cmd) -> &'static Def {
@@ -108,24 +151,44 @@ pub fn def(cmd: Cmd) -> &'static Def {
 
 /// Command for an exact key combination.
 pub fn lookup(m: Modifiers, key: Key) -> Option<&'static Def> {
-    let bits = (m.ctrl as u8 * C) | (m.shift as u8 * S) | (m.alt as u8 * A);
-    ALL.iter().find(|d| d.keys.contains(&(bits, key)))
+    lookup_on(mac(), m, key)
+}
+
+fn lookup_on(mac: bool, m: Modifiers, key: Key) -> Option<&'static Def> {
+    let (c, control) = if mac { (m.command, m.ctrl) } else { (m.ctrl, false) };
+    let bits = (c as u8 * C) | (m.shift as u8 * S) | (m.alt as u8 * A) | (control as u8 * M);
+    ALL.iter().find(|d| d.keys_on(mac).contains(&(bits, key)))
 }
 
 impl Def {
+    fn keys_on(&self, mac: bool) -> &'static [(u8, Key)] {
+        let own = ON_MAC.iter().find(|k| mac && k.0 == self.cmd);
+        own.map_or(self.keys, |k| k.1)
+    }
+
     pub fn shortcut(&self) -> String {
-        match self.cmd {
-            Cmd::Cut => return "Ctrl+X".into(),
-            Cmd::Copy => return "Ctrl+C".into(),
-            Cmd::Paste => return "Ctrl+V".into(),
-            _ => {}
-        }
+        self.shortcut_on(mac())
+    }
+
+    fn shortcut_on(&self, mac: bool) -> String {
+        let keys = match self.cmd {
+            // The clipboard keys arrive as events of their own.
+            Cmd::Cut => &[(C, Key::X)],
+            Cmd::Copy => &[(C, Key::C)],
+            Cmd::Paste => &[(C, Key::V)],
+            _ => self.keys_on(mac),
+        };
         // Browsers keep Ctrl+N, Ctrl+W and the like; show the alternative there.
         let reserved = matches!(self.cmd, Cmd::New | Cmd::Close | Cmd::Reopen | Cmd::NextTab | Cmd::PrevTab);
-        let key = if cfg!(target_arch = "wasm32") && reserved { self.keys.last() } else { self.keys.first() };
+        let key = if cfg!(target_arch = "wasm32") && reserved { keys.last() } else { keys.first() };
         let Some((m, k)) = key else { return String::new() };
         let mut s = String::new();
-        for (bit, name) in [(C, "Ctrl+"), (S, "Shift+"), (A, "Alt+")] {
+        let names = if mac {
+            [(M, "⌃"), (A, "⌥"), (S, "⇧"), (C, "⌘")]
+        } else {
+            [(M, ""), (C, "Ctrl+"), (S, "Shift+"), (A, "Alt+")]
+        };
+        for (bit, name) in names {
             if m & bit != 0 {
                 s.push_str(name);
             }
@@ -151,12 +214,32 @@ mod tests {
 
     #[test]
     fn shortcuts_are_unique() {
-        let mut seen = vec![];
-        for d in ALL {
-            for k in d.keys {
-                assert!(!seen.contains(k), "{} reuses a shortcut", d.name);
-                seen.push(*k);
+        for mac in [false, true] {
+            let mut seen = vec![];
+            for d in ALL {
+                for k in d.keys_on(mac) {
+                    assert!(!seen.contains(k), "{} reuses a shortcut", d.name);
+                    seen.push(*k);
+                }
             }
         }
+    }
+
+    #[test]
+    fn mac_shortcuts() {
+        let cmd = Modifiers { mac_cmd: true, command: true, ..Modifiers::NONE };
+        let shift = Modifiers { shift: true, ..cmd };
+        let at = |m, k| lookup_on(true, m, k).map(|d| d.cmd);
+        assert_eq!(at(cmd, Key::S), Some(Cmd::Save));
+        assert_eq!(at(cmd, Key::G), Some(Cmd::FindNext));
+        assert_eq!(at(shift, Key::Z), Some(Cmd::Redo));
+        assert_eq!(at(Modifiers::CTRL, Key::Tab), Some(Cmd::NextTab));
+        // Left to the system and to typing special characters.
+        assert_eq!(at(cmd, Key::H), None);
+        assert_eq!(at(Modifiers::ALT, Key::N), None);
+        assert_eq!(at(Modifiers::CTRL, Key::S), None);
+        assert_eq!(def(Cmd::SaveAs).shortcut_on(true), "⇧⌘S");
+        assert_eq!(def(Cmd::SaveAs).shortcut_on(false), "Ctrl+Shift+S");
+        assert_eq!(def(Cmd::Copy).shortcut_on(true), "⌘C");
     }
 }

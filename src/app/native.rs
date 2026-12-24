@@ -1,4 +1,4 @@
-//! Windows: files, dialogs, the session writer and the file watcher.
+//! Windows, macOS and Linux: files, dialogs, the session writer and the file watcher.
 
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -42,9 +42,59 @@ pub fn tidy(p: &Path) -> PathBuf {
 }
 
 pub fn reveal(p: &Path) {
-    use std::os::windows::process::CommandExt;
-    // Explorer needs its own quoting: /select,"path"
-    let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
+    use std::process::Command;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Explorer needs its own quoting: /select,"path"
+        let _ = Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg("-R").arg(p).spawn();
+    #[cfg(target_os = "linux")]
+    {
+        // File managers offer this over D-Bus. Without one, just open the folder.
+        let p = p.to_owned();
+        std::thread::spawn(move || {
+            let shown = Command::new("dbus-send")
+                .args(["--session", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.FileManager1"])
+                .args(["/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems"])
+                .args([&format!("array:string:{}", file_uri(&p)), "string:"])
+                .output();
+            if !shown.is_ok_and(|o| o.status.success()) {
+                let _ = Command::new("xdg-open").arg(p.parent().unwrap_or(&p)).status();
+            }
+        });
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn file_uri(p: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut s = String::from("file://");
+    for &b in p.as_os_str().as_bytes() {
+        // Commas would separate list items.
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            s.push(b as char);
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
+}
+
+/// Whether two paths name one file, as they do when only the case differs on most systems.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino()));
+        id(a).is_some() && id(a) == id(b)
+    }
+    #[cfg(windows)]
+    {
+        file_name(a).to_lowercase() == file_name(b).to_lowercase()
+    }
 }
 
 impl App {
@@ -283,6 +333,11 @@ impl App {
                 session::Event::Disk(p) => self.disk_event(&p),
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            let paths = crate::macos::opened(ctx);
+            self.open_paths(&paths);
+        }
         while let Ok(e) = self.platform.writer_errors.try_recv() {
             self.toast(format!("Can't back up unsaved changes: {e}"), true);
             self.last_session = None;
@@ -343,7 +398,7 @@ impl App {
         f.hits.clear();
         f.job = None;
         let Some(root) = self.folder.clone() else {
-            f.status = "Open a folder first (Ctrl+Shift+O)".into();
+            f.status = format!("Open a folder first ({})", commands::def(Cmd::OpenFolder).shortcut());
             return;
         };
         match f.query.compile() {
@@ -359,8 +414,10 @@ impl App {
 
     pub(super) fn apply_prompt(&mut self, kind: &PromptKind, name: &str) -> Result<(), String> {
         let name = name.trim();
-        if name.is_empty() || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-            return Err("Enter a name without \\ / : * ? \" < > |".into());
+        let bad: &[char] = if cfg!(windows) { &['\\', '/', ':', '*', '?', '"', '<', '>', '|'] } else { &['\\', '/'] };
+        if name.is_empty() || name.contains(bad) || [".", ".."].contains(&name) {
+            let list: Vec<_> = bad.iter().map(char::to_string).collect();
+            return Err(format!("Enter a name without {}", list.join(" ")));
         }
         let msg = |e: std::io::Error| e.to_string();
         let (target, parent) = match kind {
@@ -368,7 +425,7 @@ impl App {
             PromptKind::Rename(p) => (p.with_file_name(name), p.parent().unwrap_or(p).to_owned()),
         };
         // Allow a rename that only changes the case.
-        let same = matches!(kind, PromptKind::Rename(p) if file_name(p).to_lowercase() == name.to_lowercase());
+        let same = matches!(kind, PromptKind::Rename(p) if same_file(p, &target));
         if target.exists() && !same {
             return Err(format!("{name} already exists"));
         }

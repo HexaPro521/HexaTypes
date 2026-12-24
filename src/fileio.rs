@@ -221,8 +221,17 @@ mod disk {
         path.with_file_name(name)
     }
 
-    fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
-        let mut f = fs::File::create(path)?;
+    /// With `private`, only the owner can read a file created here.
+    fn write_synced(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        if private {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        }
+        #[cfg(windows)]
+        let _ = private;
+        let mut f = options.open(path)?;
         f.write_all(bytes)?;
         f.sync_all()
     }
@@ -235,21 +244,48 @@ mod disk {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the file is read-only"));
         }
         let tmp = sibling_temp(&target);
-        let swapped = write_synced(&tmp, bytes).and_then(|_| {
-            if target.exists() { replace_file(&target, &tmp) } else { fs::rename(&tmp, &target) }
+        let exists = target.exists();
+        // The old file's permissions follow once the content is complete.
+        let swapped = write_synced(&tmp, bytes, exists).and_then(|_| {
+            if exists { replace_file(&target, &tmp) } else { fs::rename(&tmp, &target) }
         });
         if swapped.is_ok() {
             return Ok(());
         }
         // No permission to create files here, or the file is open elsewhere: write in place.
-        let direct = write_synced(&target, bytes);
-        if direct.is_ok() {
+        let direct = write_synced(&target, bytes, false);
+        // After a failure half way, the temporary file is the only complete copy.
+        if direct.as_ref().map_or_else(|e| e.kind() == io::ErrorKind::PermissionDenied, |_| true) {
             let _ = fs::remove_file(&tmp);
         }
         direct
     }
 
     /// Swaps in the new content while keeping the old file's permissions and attributes.
+    #[cfg(unix)]
+    fn replace_file(target: &Path, tmp: &Path) -> io::Result<()> {
+        use std::os::unix::fs::{MetadataExt, chown};
+        let (old, new) = (fs::metadata(target)?, fs::metadata(tmp)?);
+        // Other names of the file must see the change too, so write into it.
+        if old.nlink() > 1 {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        if (old.uid(), old.gid()) != (new.uid(), new.gid()) {
+            chown(tmp, Some(old.uid()), Some(old.gid()))?;
+        }
+        for name in xattr::list(target).into_iter().flatten() {
+            if let Ok(Some(value)) = xattr::get(target, &name) {
+                // Labels of the security system are set by the system itself.
+                if xattr::set(tmp, &name, &value).is_err() && !name.to_string_lossy().starts_with("security.") {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+            }
+        }
+        fs::set_permissions(tmp, old.permissions())?;
+        fs::rename(tmp, target)
+    }
+
+    #[cfg(windows)]
     fn replace_file(target: &Path, tmp: &Path) -> io::Result<()> {
         use std::os::windows::ffi::OsStrExt;
         let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
@@ -293,6 +329,31 @@ mod tests {
         let all: Vec<u8> = (1..=255).filter(|b| *b != b'\r').collect();
         let l = decode(&all, None);
         assert_eq!(encode(&Rope::from_str(&l.text), l.encoding, l.eol).unwrap(), all);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_attributes_survive() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+        let dir = std::env::temp_dir().join(format!("hexatypes-unix-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (file, link, hard) = (dir.join("run.sh"), dir.join("link"), dir.join("hard"));
+        fs::write(&file, "old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o750)).unwrap();
+        let tagged = xattr::set(&file, "user.tag", b"blue").is_ok();
+        symlink(&file, &link).unwrap();
+        write_atomic(&link, b"new").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o750);
+        if tagged {
+            assert_eq!(xattr::get(&file, "user.tag").unwrap().unwrap(), b"blue");
+        }
+        fs::hard_link(&file, &hard).unwrap();
+        write_atomic(&file, b"both").unwrap();
+        assert_eq!(fs::read(&hard).unwrap(), b"both");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

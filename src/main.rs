@@ -8,6 +8,8 @@ mod fileio;
 #[cfg(not(target_arch = "wasm32"))]
 mod icon;
 mod layout;
+#[cfg(target_os = "macos")]
+mod macos;
 mod search;
 mod session;
 mod syntax;
@@ -45,7 +47,8 @@ fn main() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("HexaTypes")
-            .with_app_id("HexaTypes")
+            // Desktops on Linux find the icon through hexatypes.desktop.
+            .with_app_id("hexatypes")
             .with_inner_size(size)
             .with_min_inner_size([400.0, 260.0])
             .with_maximized(saved.maximized)
@@ -53,11 +56,11 @@ fn main() {
             .with_icon(egui::IconData { rgba: icon::rgba(64), width: 64, height: 64 }),
         ..Default::default()
     };
-    let run = eframe::run_native(
-        "HexaTypes",
-        options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, dir, saved, files)))),
-    );
+    let app: eframe::AppCreator = Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, dir, saved, files))));
+    #[cfg(not(target_os = "macos"))]
+    let run = eframe::run_native("HexaTypes", options, app);
+    #[cfg(target_os = "macos")]
+    let run = macos::run(options, app);
     if let Err(e) = run {
         fail(&format!("HexaTypes couldn't start: {e}"));
     }

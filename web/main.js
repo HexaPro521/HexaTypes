@@ -25,10 +25,11 @@ fit.last = 1e9;
 (window.visualViewport || window).addEventListener("resize", fit);
 
 const ours = new Set("s o p f h g d l j b n w t y z a / [ ] , = - + 0".split(" "));
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (((e.ctrlKey || e.metaKey) && !e.altKey && ours.has(k)) || ["f1", "f3"].includes(k)
-    || (e.altKey && !e.ctrlKey && "nwtz".includes(k))) e.preventDefault();
+    || (e.altKey && !e.ctrlKey && !mac && "nwtz".includes(k)) || (mac && e.metaKey && e.altKey && e.code === "KeyF")) e.preventDefault();
 }, true);
 
 const save = () => { try { flush(); } catch { /* not running */ } };

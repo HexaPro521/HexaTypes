@@ -1,16 +1,29 @@
 # HexaTypes
 
-A text editor for Windows, Android and the web, written in Rust.
+A text editor for Windows, macOS, Linux, Android and the web, written in Rust.
 
-    cargo build --release      # target/release/hexatypes.exe
+    cargo build --release      # target/release/hexatypes(.exe)
     hexatypes file.txt folder  # opens files and a folder in the running window
     cargo test                 # includes tests that drive the whole interface
 
 Press Ctrl+Shift+P for all commands and their shortcuts.
 
 Unsaved text is kept: closing the window never asks, and everything is back at
-the next start. Settings, session and backups live in `%APPDATA%\HexaTypes`
+the next start. Settings, session and backups live in `%APPDATA%\HexaTypes`,
+`~/Library/Application Support/HexaTypes` or `~/.config/HexaTypes`
 (set `HEXATYPES_DATA` to use another folder).
+
+## Packages
+
+    gh workflow run desktop.yml    # tests and builds all three desktop versions on GitHub
+    gh run download                # fetches the results of a run
+
+- Linux: `packaging/linux.sh <program> <folder>` makes a `.deb` and a `.tar.gz` with an install script.
+- macOS: `packaging/macos.sh <program> <folder>` makes the app and a `.dmg`. It is signed without an
+  identity unless `SIGN_IDENTITY` names one, so macOS asks before the first start.
+
+On Macs the shortcuts use Cmd, and Option moves by words. File dialogs on Linux need
+`xdg-desktop-portal` (part of most desktops) or `zenity`.
 
 ## Website and Android app
 
@@ -45,4 +58,5 @@ is enough to install it, but not for the Play Store: see `android/app/build.grad
 | `session.rs` | Settings, session, backups, file watching, single instance |
 | `commands.rs` | Command names and shortcuts |
 | `app.rs` | Window, menus, tabs, panels, dialogs |
-| `app/native.rs`, `app/web.rs` | What differs between Windows and web/Android |
+| `app/native.rs`, `app/web.rs` | What differs between desktop and web/Android |
+| `macos.rs` | Files opened from the Finder, Quit |
