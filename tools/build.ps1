@@ -11,6 +11,8 @@ function Invoke-Tool { $exe, $rest = $args; & $exe @rest; if ($LASTEXITCODE) { t
 if ($What -eq 'serve') { node tools\serve.mjs dist\web 8080; return }
 
 if (-not $SkipWeb) {
+    # Keep the paths of this computer out of the result.
+    $env:RUSTFLAGS = "--remap-path-prefix=$HOME=~ --remap-path-prefix=$root=."
     Invoke-Tool cargo build --profile web --target wasm32-unknown-unknown
     New-Item -ItemType Directory -Force dist\web | Out-Null
     Copy-Item web\* dist\web -Recurse -Force

@@ -4,7 +4,12 @@ set -e
 app="$1"; shots="$2"; mkdir -p "$shots"
 data="$HOME/Library/Application Support/HexaTypes"
 session="$data/session.json"
-fail() { echo "FAILED: $1"; screencapture -x "$shots/failure.png" || true; cat "$session" 2>/dev/null || true; exit 1; }
+fail() { echo "FAILED: $1"; screencapture -x "$shots/failure.png" || true; cat "$session" 2>/dev/null || true
+    for r in "$HOME"/Library/Logs/DiagnosticReports/hexatypes*; do [ -f "$r" ] && head -c 6000 "$r"; done
+    echo "-- started directly:"
+    RUST_BACKTRACE=1 "$app/Contents/MacOS/hexatypes" /tmp/first.rs & sleep 6; kill $! 2>/dev/null
+    exit 1
+}
 wait_for() { # description, command
     i=0; until sh -c "$2"; do i=$((i + 1)); [ $i -lt 40 ] || fail "$1"; sleep 0.5; done; echo "ok  $1"
 }
