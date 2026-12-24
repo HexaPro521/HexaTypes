@@ -479,7 +479,8 @@ fn big_file() {
 fn interface_symbols_have_glyphs() {
     let r = Rig::new("glyphs");
     let font = FontId::proportional(13.0);
-    let missing: String = "↑↓×•●“”…·".chars().filter(|c| !r.ctx.fonts_mut(|f| f.has_glyph(&font, *c))).collect();
+    let used = if cfg!(target_os = "macos") { "↑↓×•●“”…·⌘⌥⇧⌃" } else { "↑↓×•●“”…·" };
+    let missing: String = used.chars().filter(|c| !r.ctx.fonts_mut(|f| f.has_glyph(&font, *c))).collect();
     assert_eq!(missing, "");
     r.finish();
 }
