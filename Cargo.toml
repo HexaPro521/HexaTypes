@@ -1,0 +1,54 @@
+[package]
+name = "hexatypes"
+version = "0.1.0"
+edition = "2024"
+description = "A fast text editor for Windows, Android and the web"
+build = "build.rs"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
+encoding_rs = "0.8"
+regex = "1"
+# Without default features only "\n" is a line break, which is what the buffer stores.
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+unicode-width = "0.2"
+web-time = "1"
+
+[target.'cfg(windows)'.dependencies]
+dirs = "7"
+eframe = { version = "0.38.1", default-features = false, features = ["system_fonts"] }
+ignore = "0.4"
+rfd = "0.18"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "=0.2.130" # must equal the wasm-bindgen command line tool
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 1
+
+# Keep dependencies fast even in debug builds.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Smaller download for the website and the Android app.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo" # wasm-bindgen reads the other custom sections

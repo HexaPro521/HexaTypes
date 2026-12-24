@@ -1,0 +1,100 @@
+//! Settings and session: what is remembered between runs.
+
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+
+use ropey::Rope;
+use serde::{Deserialize, Serialize};
+
+use crate::buffer::Sel;
+use crate::fileio::{Encoding, Eol, Stamp};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod store;
+#[cfg(not(target_arch = "wasm32"))]
+pub use store::*;
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: ThemeChoice,
+    pub font: String,
+    pub font_size: f32,
+    pub tab: usize,
+    pub spaces: bool,
+    pub wrap: bool,
+    pub line_numbers: bool,
+    pub whitespace: bool,
+    pub auto_close: bool,
+    pub trim_on_save: bool,
+    pub final_newline: bool,
+    pub sidebar: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::System,
+            font: "Cascadia Mono".into(),
+            font_size: 14.0,
+            tab: 4,
+            spaces: true,
+            wrap: false,
+            line_numbers: true,
+            whitespace: false,
+            auto_close: true,
+            trim_on_save: false,
+            final_newline: false,
+            sidebar: true,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct SavedDoc {
+    pub uid: u64,
+    pub path: Option<PathBuf>,
+    pub title: String,
+    /// The text is in backups/<uid>.txt because it differs from the file.
+    pub backup: bool,
+    /// The stored text equals the file.
+    #[serde(default)]
+    pub clean: bool,
+    #[serde(default)]
+    pub read_only: bool,
+    pub encoding: Encoding,
+    pub eol: Eol,
+    pub syntax: String,
+    pub sels: Vec<Sel>,
+    pub primary: usize,
+    pub scroll: f64,
+    pub tab: usize,
+    pub spaces: bool,
+    pub stamp: Option<Stamp>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub docs: Vec<SavedDoc>,
+    pub active: usize,
+    pub folder: Option<PathBuf>,
+    pub recent: Vec<PathBuf>,
+    pub window: Option<(f32, f32)>,
+    pub maximized: bool,
+}
+
+pub struct Job {
+    pub session: Session,
+    /// Texts whose backup is out of date.
+    pub texts: Vec<(u64, Rope)>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub done: Option<Sender<Result<(), String>>>,
+}
