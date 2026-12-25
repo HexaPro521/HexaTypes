@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use eframe::egui::{self, Color32, CornerRadius, FontId, Stroke, TextStyle};
+use eframe::egui::{self, Color32};
 
 use crate::syntax::Tok;
 
@@ -24,38 +24,27 @@ pub struct Theme {
     toks: [Color32; 15],
 }
 
-static DARK: Theme = Theme {
-    bg: c(0x1B1E23),
-    panel: c(0x23272E),
-    border: c(0x343A43),
-    fg: c(0xD5D9E0),
-    dim: c(0x7D8694),
-    faint: c(0x353B45),
-    line: c(0x22262D),
-    sel: c(0x2F5266),
-    hit: c(0x5A4A1E),
-    accent: c(0x4FB3D1),
-    toks: [
-        c(0xD5D9E0), c(0xC792EA), c(0x7FD1C7), c(0x82AAFF), c(0xA5D18A), c(0xF2A272), c(0x75808F), c(0xE0B872),
+const fn theme(p: hexa_ui::Palette, line: u32, hit: u32, toks: [Color32; 15]) -> Theme {
+    Theme { bg: p.bg, panel: p.panel, border: p.line, fg: p.text, dim: p.dim, faint: p.raised, line: c(line), sel: p.select, hit: c(hit), accent: p.accent, toks }
+}
+static DARK: Theme = theme(
+    hexa_ui::Palette::dark(&hexa_ui::TYPES),
+    0x232325,
+    0x5A4A1E,
+    [
+        c(0xE4E4E7), c(0xC792EA), c(0x7FD1C7), c(0x82AAFF), c(0xA5D18A), c(0xF2A272), c(0x85858F), c(0xE0B872),
         c(0xF2A272), c(0xF07F8C), c(0xE0B872), c(0x4FB3D1), c(0xA6AEBB), c(0xA5D18A), c(0xF07F8C),
     ],
-};
-static LIGHT: Theme = Theme {
-    bg: c(0xFFFFFF),
-    panel: c(0xF2F4F6),
-    border: c(0xD5DAE0),
-    fg: c(0x24292F),
-    dim: c(0x6B7480),
-    faint: c(0xE0E4E8),
-    line: c(0xF5F7F9),
-    sel: c(0xB9DDEB),
-    hit: c(0xFFE9A8),
-    accent: c(0x0F7597),
-    toks: [
-        c(0x24292F), c(0x8A2BB8), c(0x0B7A6F), c(0x1F55C4), c(0x2F7A2A), c(0xB04A12), c(0x6B7480), c(0x8F5F00),
-        c(0xB04A12), c(0xB8283A), c(0x8F5F00), c(0x0F7597), c(0x4C5560), c(0x2F7A2A), c(0xB8283A),
+);
+static LIGHT: Theme = theme(
+    hexa_ui::Palette::light(&hexa_ui::TYPES),
+    0xF6F6F8,
+    0xFFE9A8,
+    [
+        c(0x1F1F23), c(0x8A2BB8), c(0x0B7A6F), c(0x1F55C4), c(0x2F7A2A), c(0xB04A12), c(0x6B6B75), c(0x8F5F00),
+        c(0xB04A12), c(0xB8283A), c(0x8F5F00), c(0x0F7597), c(0x4C4C55), c(0x2F7A2A), c(0xB8283A),
     ],
-};
+);
 
 impl Theme {
     pub fn get(dark: bool) -> &'static Theme {
@@ -67,61 +56,21 @@ impl Theme {
 }
 
 pub fn install(ctx: &egui::Context) {
-    for (which, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
-        let t = Theme::get(dark);
-        ctx.style_mut_of(which, |s| {
-            for (style, size) in [
-                (TextStyle::Body, 13.5),
-                (TextStyle::Button, 13.5),
-                (TextStyle::Small, 11.5),
-                (TextStyle::Heading, 18.0),
-            ] {
-                s.text_styles.insert(style, FontId::proportional(size));
-            }
-            s.spacing.button_padding = egui::vec2(8.0, 4.0);
-            s.spacing.item_spacing = egui::vec2(6.0, 4.0);
-            let v = &mut s.visuals;
-            v.panel_fill = t.panel;
-            v.window_fill = t.panel;
-            v.extreme_bg_color = t.bg;
-            v.faint_bg_color = t.line;
-            v.window_stroke = Stroke::new(1.0, t.border);
-            v.selection.bg_fill = t.sel;
-            v.selection.stroke = Stroke::new(1.0, t.fg);
-            v.hyperlink_color = t.accent;
-            v.weak_text_color = Some(t.dim);
-            let r = CornerRadius::same(4);
-            v.window_corner_radius = CornerRadius::same(8);
-            v.menu_corner_radius = CornerRadius::same(6);
-            let w = &mut v.widgets;
-            for (s, bg, line) in [
-                (&mut w.noninteractive, t.panel, t.border),
-                (&mut w.inactive, t.faint, t.faint),
-                (&mut w.hovered, t.border, t.dim),
-                (&mut w.active, t.sel, t.accent),
-                (&mut w.open, t.border, t.border),
-            ] {
-                s.bg_fill = bg;
-                s.weak_bg_fill = bg;
-                s.bg_stroke = Stroke::new(1.0, line);
-                s.fg_stroke = Stroke::new(1.0, t.fg);
-                s.corner_radius = r;
-                s.expansion = 0.0;
-            }
-        });
-    }
+    hexa_ui::install(ctx, &hexa_ui::TYPES);
+}
+
+pub fn set_animations(ctx: &egui::Context, on: bool) {
+    hexa_ui::motion(ctx, on);
+}
+
+/// Goes smoothly between 0 and 1 as `on` changes.
+pub fn fade(ui: &egui::Ui, id: egui::Id, on: bool) -> f32 {
+    ui.ctx().animate_bool_responsive(id, on)
 }
 
 /// Larger targets for fingers.
 pub fn set_touch(ctx: &egui::Context, on: bool) {
-    let pad = if on { egui::vec2(10.0, 8.0) } else { egui::vec2(8.0, 4.0) };
-    for which in [egui::Theme::Dark, egui::Theme::Light] {
-        ctx.style_mut_of(which, |s| {
-            s.spacing.button_padding = pad;
-            s.spacing.interact_size.y = if on { 34.0 } else { 18.0 };
-            s.spacing.icon_width = if on { 22.0 } else { 14.0 };
-        });
-    }
+    hexa_ui::touch(ctx, on);
     // Buttons of the key bar must not close the phone keyboard.
     ctx.options_mut(|o| {
         o.input_options.surrender_focus_on =
@@ -204,10 +153,10 @@ pub fn font_exists(file: &str) -> bool {
 /// Uses the chosen editor font and the system's interface font, falling back to the bundled fonts.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_fonts(ctx: &egui::Context, mono: &str) {
-    use egui::{FontData, FontDefinitions, FontFamily};
+    use egui::{FontData, FontFamily};
     use std::sync::Arc;
 
-    let mut defs = FontDefinitions::default();
+    let mut defs = hexa_ui::fonts();
     let mut add = |file: &str, family: FontFamily| {
         if let Some(Ok(bytes)) = font_files().get(&file.to_lowercase()).map(std::fs::read) {
             defs.font_data.insert(file.to_owned(), Arc::new(FontData::from_owned(bytes)));
@@ -216,7 +165,6 @@ pub fn load_fonts(ctx: &egui::Context, mono: &str) {
         }
         false
     };
-    add(if cfg!(target_os = "macos") { "SFNS.ttf" } else { "segoeui.ttf" }, FontFamily::Proportional);
     let chosen = FONTS.iter().find(|f| f.0 == mono);
     if !chosen.is_some_and(|f| f.1 == BUILT_IN || add(f.1, FontFamily::Monospace)) {
         add(if cfg!(target_os = "macos") { "Menlo.ttc" } else { "consola.ttf" }, FontFamily::Monospace);
@@ -226,6 +174,10 @@ pub fn load_fonts(ctx: &egui::Context, mono: &str) {
     ctx.set_fonts(defs);
 }
 
-/// The website uses the bundled fonts; the browser draws characters they lack.
+/// The website uses the bundled fonts; the browser draws characters they lack in the text.
 #[cfg(target_arch = "wasm32")]
-pub fn load_fonts(_: &egui::Context, _: &str) {}
+pub fn load_fonts(ctx: &egui::Context, _: &str) {
+    let mut defs = hexa_ui::fonts();
+    defs.families.entry(egui::FontFamily::Proportional).or_default().push("Hack".into());
+    ctx.set_fonts(defs);
+}

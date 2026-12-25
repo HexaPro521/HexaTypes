@@ -60,6 +60,23 @@ pub struct View {
     handles: Vec<(Pos2, usize)>,
     active_at: f64,
     page: usize,
+    /// Where the view is gliding to.
+    target: Option<f64>,
+    /// `scroll` as the last frame left it. Anything else means that somebody moved the view directly.
+    left_at: Option<f64>,
+    /// Row and column where the caret is drawn while it slides to its place.
+    caret: Option<(f64, f32)>,
+}
+
+impl View {
+    fn glide_by(&mut self, rows: f64) {
+        self.target = Some(self.target.unwrap_or(self.scroll) + rows);
+    }
+}
+
+/// The part of the way to go in this frame, for a motion that slows down towards its end.
+fn ease(ui: &Ui, seconds: f32) -> f32 {
+    1.0 - (-ui.input(|i| i.stable_dt).clamp(0.001, 0.05) / seconds).exp()
 }
 
 pub struct Config<'a> {
@@ -70,6 +87,7 @@ pub struct Config<'a> {
     pub line_numbers: bool,
     pub whitespace: bool,
     pub auto_close: bool,
+    pub animate: bool,
     /// Search matches, sorted.
     pub matches: &'a [Range<usize>],
     pub touch: bool,
@@ -122,6 +140,7 @@ pub fn show(ui: &mut Ui, id: Id, buf: &mut Buffer, view: &mut View, cfg: &Config
         view.preedit.clear();
     }
     let before = (buf.version, buf.sels.clone());
+    let last_version = view.ime_sync.0;
     if focused {
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(id, EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true })
@@ -255,6 +274,13 @@ pub fn show(ui: &mut Ui, id: Id, buf: &mut Buffer, view: &mut View, cfg: &Config
     }
     view.ime_sync = (buf.version, buf.main().head);
 
+    // Edits show at once; only other movements are animated.
+    let glide = cfg.animate && view.left_at.is_some() && last_version == buf.version;
+    if view.left_at != Some(view.scroll) {
+        view.target = None;
+    }
+    let now_at = view.scroll;
+    view.scroll = view.target.unwrap_or(now_at);
     // Bring the caret into view.
     if std::mem::take(&mut view.reveal) {
         let (row, col) = buf.visual(buf.main().head);
@@ -274,8 +300,25 @@ pub fn show(ui: &mut Ui, id: Id, buf: &mut Buffer, view: &mut View, cfg: &Config
     }
     // Leave room to scroll the last line up to the top.
     let max_row = (buf.visual_rows() - 1) as f64;
+    let to = view.scroll.clamp(0.0, max_row);
+    view.target = None;
+    if glide && ((to - now_at) * lh as f64).abs() > 0.5 {
+        // Far jumps only glide over the last part.
+        let from = now_at.clamp(to - visible * 1.5, to + visible * 1.5);
+        view.scroll = from + (to - from) * ease(ui, 0.03) as f64;
+        view.target = Some(to);
+        ui.ctx().request_repaint();
+    }
+    let before_bars = view.scroll;
     scrollbars(ui, id, rect, body, view, visible, max_row, cw, cfg, buf, hbar);
+    if view.scroll != before_bars {
+        view.target = None;
+    }
     view.scroll = view.scroll.clamp(0.0, max_row);
+    view.left_at = Some(view.scroll);
+    if last_version != buf.version {
+        view.caret = None;
+    }
     let max_x = (view.max_cols as f32 * cw + 4.0 * cw - body.width()).max(0.0);
     view.scroll_x = view.scroll_x.clamp(0.0, max_x.max(0.0));
 
@@ -422,7 +465,7 @@ fn on_key(key: Key, m: Modifiers, buf: &mut Buffer, view: &mut View, syn: &Synta
         Key::ArrowLeft if line => Some(Motion::Home),
         Key::ArrowRight if line => Some(Motion::End),
         Key::ArrowUp | Key::ArrowDown if c => {
-            view.scroll += if key == Key::ArrowUp { -1.0 } else { 1.0 };
+            view.glide_by(if key == Key::ArrowUp { -1.0 } else { 1.0 });
             return;
         }
         Key::ArrowLeft => mv(Motion::WordLeft, Motion::Left),
@@ -439,8 +482,8 @@ fn on_key(key: Key, m: Modifiers, buf: &mut Buffer, view: &mut View, syn: &Synta
         buf.motion(motion, m.shift);
         // Paging moves the view along with the caret.
         match motion {
-            Motion::Up(n) if n > 1 => view.scroll -= n as f64,
-            Motion::Down(n) if n > 1 => view.scroll += n as f64,
+            Motion::Up(n) if n > 1 => view.glide_by(-(n as f64)),
+            Motion::Down(n) if n > 1 => view.glide_by(n as f64),
             _ => {}
         }
         view.reveal = true;
@@ -465,7 +508,8 @@ fn scrollbars(
 ) {
     let t = cfg.theme;
     let paint = |r: Rect, resp: &Response| {
-        let a = if resp.dragged() || resp.is_pointer_button_down_on() { 0.75 } else if resp.hovered() { 0.55 } else { 0.32 };
+        let near = 0.32 + 0.23 * crate::theme::fade(ui, resp.id.with("fade"), resp.hovered());
+        let a = if resp.dragged() || resp.is_pointer_button_down_on() { 0.75 } else { near };
         ui.painter().rect_filled(r.shrink(2.0), 4.0, t.dim.gamma_multiply(a));
     };
     let track = Rect::from_min_max(pos2(rect.right() - BAR, body.top()), pos2(rect.right(), body.bottom()));
@@ -544,10 +588,17 @@ fn paint(ui: &Ui, buf: &mut Buffer, view: &mut View, cfg: &Config, rect: Rect, b
     let main = buf.main();
     let main_line = buf.line_of(main.head);
     let bracket = buf.matching_bracket();
-    let caret_on = focused && window_focused && (now - view.active_at) % 1.06 < 0.53;
+    let mut caret_alpha = 0.0;
     if focused && window_focused {
-        let left = 0.53 - (now - view.active_at) % 0.53;
-        ui.ctx().request_repaint_after_secs(left as f32 + 0.005);
+        const HALF: f64 = 0.53;
+        let since = now - view.active_at;
+        let (visible, at) = (since % (2.0 * HALF) < HALF, since % HALF);
+        let fade = if cfg.animate { 0.12 } else { 0.0 };
+        // Fades at the end of each half. A few steps look smooth and keep an idle editor cheap.
+        let gone = if at > HALF - fade { ((at - HALF + fade) / fade) as f32 } else { 0.0 };
+        caret_alpha = if visible { 1.0 - gone } else { gone };
+        let wait = if gone > 0.0 { 0.03 } else { HALF - fade - at };
+        ui.ctx().request_repaint_after_secs(wait as f32 + 0.005);
     }
     // Other occurrences of a short single-line selection.
     let same = (!main.is_empty() && main.end() - main.start() < 200 && cfg.matches.is_empty())
@@ -562,6 +613,7 @@ fn paint(ui: &Ui, buf: &mut Buffer, view: &mut View, cfg: &Config, rect: Rect, b
     let right_col = left_col + (body.width() / cw) as usize + 2;
     let x_of = |col: usize| body.left() + col as f32 * cw - view.scroll_x;
     let mut caret_rect = None;
+    let mut caret_at = None;
     let mut max_cols = 0;
     let mut behind = false;
     view.handles.clear();
@@ -718,11 +770,12 @@ fn paint(ui: &Ui, buf: &mut Buffer, view: &mut View, cfg: &Config, rect: Rect, b
                 if s.head >= a && (s.head < b || (last && s.head == b)) {
                     let x = x_of(layout::col_of(part, buf.tab, s.head - a));
                     let c = Rect::from_min_size(pos2((x * ppp).round() / ppp - 1.0, y), vec2(2.0, lh));
-                    if caret_on {
-                        clip.rect_filled(c, 0.0, t.accent);
-                    }
                     if s.head == main.head {
                         caret_rect = Some(c);
+                        caret_at = Some((row as f64, (x + view.scroll_x - body.left()) / cw));
+                    }
+                    if caret_alpha > 0.0 && (s.head != main.head || buf.sels.len() > 1) {
+                        clip.rect_filled(c, 0.0, t.accent.gamma_multiply(caret_alpha));
                     }
                 }
             }
@@ -744,6 +797,22 @@ fn paint(ui: &Ui, buf: &mut Buffer, view: &mut View, cfg: &Config, rect: Rect, b
         }
     }
     view.max_cols = view.max_cols.max(max_cols);
+    // A single caret slides to its new place.
+    let from = view.caret.filter(|_| cfg.animate && buf.sels.len() == 1);
+    view.caret = caret_at;
+    if let (Some(rect), Some((row, col)), 1) = (caret_rect, caret_at, buf.sels.len()) {
+        let mut shift = Vec2::ZERO;
+        if let Some((r, c)) = from {
+            let left = 1.0 - ease(ui, 0.022);
+            let d = vec2((c - col) * cw, (r - row) as f32 * lh) * left;
+            if d.length() > 0.5 && d.y.abs() < body.height() {
+                shift = d;
+                view.caret = Some((row + (d.y / lh) as f64, col + d.x / cw));
+                ui.ctx().request_repaint();
+            }
+        }
+        clip.rect_filled(rect.translate(shift), 0.0, t.accent.gamma_multiply(caret_alpha));
+    }
     for (c, _) in &view.handles {
         base.circle_filled(*c, HANDLE, t.accent);
     }

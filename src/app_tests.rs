@@ -19,6 +19,10 @@ struct Rig {
     root: PathBuf,
     time: f64,
     copied: String,
+    /// Seconds until the interface wants to be drawn again.
+    wait: f64,
+    /// Sends no input at all, which by itself makes egui draw again.
+    quiet: bool,
 }
 
 fn root(name: &str) -> PathBuf {
@@ -35,7 +39,7 @@ impl Rig {
         let saved = session::load_json(&dir.join("session.json"));
         let files = files.iter().map(|f| root.join(f)).collect();
         let app = App::new(&ctx, dir, saved, files);
-        let mut r = Self { ctx, app, root: root.into(), time: 1.0, copied: String::new() };
+        let mut r = Self { ctx, app, root: root.into(), time: 1.0, copied: String::new(), wait: 0.0, quiet: false };
         r.step(vec![]);
         r.step(vec![]);
         r
@@ -44,7 +48,9 @@ impl Rig {
         Self::start(&root(name), &[])
     }
     fn frame(&mut self, mut events: Vec<Event>, modifiers: Modifiers) {
-        events.insert(0, Event::ModifiersChanged(modifiers));
+        if !self.quiet {
+            events.insert(0, Event::ModifiersChanged(modifiers));
+        }
         self.time += 0.05;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))),
@@ -56,6 +62,7 @@ impl Rig {
         let app = &mut self.app;
         let mut out = self.ctx.run_ui(input, |ui| app.frame(ui));
         out.textures_delta.clear();
+        self.wait = out.viewport_output.values().map(|v| v.repaint_delay.as_secs_f64()).fold(1e9, f64::min);
         for c in out.platform_output.commands {
             if let OutputCommand::CopyText(t) = c {
                 self.copied = t;
@@ -473,6 +480,102 @@ fn big_file() {
     r.step(vec![]);
     time("same, wrapped", &mut r, &mut |r| r.step(vec![Event::Text("x".into())]));
     r.finish();
+}
+
+/// A long file with animations switched as given, and everything at rest.
+fn at_rest(name: &str, on: bool) -> Rig {
+    let dir = root(name);
+    fs::write(dir.join("long.txt"), "some words\n".repeat(5000)).unwrap();
+    let mut r = Rig::start(&dir, &["long.txt"]);
+    r.app.settings.animations = on;
+    for _ in 0..20 {
+        r.step(vec![]);
+    }
+    r
+}
+
+#[test]
+fn view_glides_but_typing_does_not() {
+    let press = |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: NONE };
+    let mut r = at_rest("glide", true);
+    r.step(vec![press(Key::PageDown)]);
+    let first = r.app.cur().view.scroll;
+    r.step(vec![]);
+    let second = r.app.cur().view.scroll;
+    for _ in 0..20 {
+        r.step(vec![]);
+    }
+    let end = r.app.cur().view.scroll;
+    assert!(0.0 < first && first < second && second < end && end.fract() == 0.0, "{first} {second} {end}");
+    // Two quick presses add up.
+    r.step(vec![press(Key::PageDown)]);
+    r.step(vec![press(Key::PageDown)]);
+    for _ in 0..20 {
+        r.step(vec![]);
+    }
+    assert_eq!(r.app.cur().view.scroll, end * 3.0);
+    // Far jumps arrive too, and typing shows its place in the same frame.
+    r.frame(vec![Event::Key { key: Key::End, physical_key: None, pressed: true, repeat: false, modifiers: CTRL }], CTRL);
+    r.step(vec![Event::Text("x".into())]);
+    let typed = r.app.cur().view.scroll;
+    for _ in 0..20 {
+        r.step(vec![]);
+    }
+    assert!(typed > 4000.0);
+    assert_eq!(r.app.cur().view.scroll, typed);
+    // The wheel takes over from a glide.
+    r.frame(vec![Event::Key { key: Key::Home, physical_key: None, pressed: true, repeat: false, modifiers: CTRL }], CTRL);
+    r.app.cur().view.scroll = 100.0;
+    r.step(vec![]);
+    r.step(vec![]);
+    assert_eq!(r.app.cur().view.scroll, 100.0);
+    r.finish();
+
+    let mut r = at_rest("no_glide", false);
+    r.step(vec![press(Key::PageDown)]);
+    assert_eq!(r.app.cur().view.scroll, end);
+    r.finish();
+}
+
+#[test]
+fn animations_come_to_rest() {
+    for on in [true, false] {
+        let mut r = at_rest(&format!("rest{on}"), on);
+        let sub = r.root.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("inner.txt"), "").unwrap();
+        r.app.folder = Some(r.root.clone());
+        r.app.expanded.insert(sub);
+        r.app.toast("hello", false);
+        let ctx = r.ctx.clone();
+        for c in [Cmd::New, Cmd::New, Cmd::Find, Cmd::Sidebar, Cmd::Close] {
+            r.app.run(&ctx, c);
+            r.step(vec![]);
+        }
+        r.app.find.open = false;
+        r.step(vec![]);
+        for _ in 0..200 {
+            r.step(vec![]); // 10 seconds, the message is gone as well
+        }
+        assert!(r.app.gaps.is_empty() && r.app.toasts.is_empty());
+        assert!(r.app.docs.iter().all(|d| d.grown == 1.0));
+        // Only the caret and the backups wake the editor now and then.
+        r.quiet = true;
+        r.step(vec![]);
+        r.step(vec![]);
+        let mut frames = 0;
+        let mut left = 2.0;
+        while left > 0.0 {
+            let wait = r.wait.max(1.0 / 165.0); // the clock of a fast screen
+            left -= wait;
+            r.time += wait - 0.05;
+            r.step(vec![]);
+            frames += 1;
+        }
+        println!("{on}: {frames} frames in 2 seconds");
+        assert!(frames < if on { 40 } else { 12 }, "{on}: {frames} frames in 2 seconds");
+        r.finish();
+    }
 }
 
 #[test]

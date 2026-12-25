@@ -10,7 +10,8 @@ use crate::search::Msg;
 pub const SNAPSHOT_SECONDS: f64 = 3.0;
 /// Unchanged files are read from disk again at the next start.
 pub const KEEP_ALL_TEXTS: bool = false;
-const MAX_FILE: u64 = 1 << 30;
+/// A 32-bit program can only address 2 to 4 GB, and opening needs several copies of the text.
+const MAX_FILE: u64 = if cfg!(target_pointer_width = "32") { 200 << 20 } else { 1 << 30 };
 
 pub struct Platform {
     dir: PathBuf,
@@ -18,6 +19,10 @@ pub struct Platform {
     events: Receiver<session::Event>,
     writer: Sender<Job>,
     writer_errors: Receiver<String>,
+    /// What draws the window.
+    pub(super) graphics: String,
+    marker: crate::graphics::Marker,
+    frames: u32,
 }
 
 pub fn can_open_folder() -> bool {
@@ -104,7 +109,8 @@ impl App {
         let wake = ctx.clone();
         let events = session::start_watcher(dir.clone(), watched.clone(), move || wake.request_repaint());
         let (writer, writer_errors) = session::start_writer(dir.clone());
-        let platform = Platform { dir, watched, events, writer, writer_errors };
+        let marker = crate::graphics::Marker::new(&dir);
+        let platform = Platform { dir, watched, events, writer, writer_errors, graphics: String::new(), marker, frames: 0 };
         let mut app = Self::build(ctx, settings, &saved, platform);
         app.folder = app.folder.filter(|f| f.is_dir());
         for d in saved.docs {
@@ -118,6 +124,13 @@ impl App {
         app
     }
 
+    pub fn set_graphics(&mut self, name: String, crashed: bool) {
+        self.platform.graphics = name;
+        if crashed {
+            self.toast("The graphics driver failed at the last start. Now using OpenGL; see Settings.", true);
+        }
+    }
+
     pub(super) fn load(&self, path: &Path, force: Option<Encoding>) -> Result<(Doc, bool), String> {
         let fail = |e: String| format!("Can't open {}: {e}", path.display());
         let meta = std::fs::metadata(path).map_err(|e| fail(e.to_string()))?;
@@ -125,7 +138,7 @@ impl App {
             return Err(fail("it is a folder".into()));
         }
         if meta.len() > MAX_FILE {
-            return Err(fail("files over 1 GB are not supported".into()));
+            return Err(fail(format!("files over {} MB are not supported", MAX_FILE >> 20)));
         }
         let stamp = fileio::stamp(path);
         let bytes = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
@@ -323,6 +336,13 @@ impl App {
     }
 
     pub(super) fn poll(&mut self, ctx: &Context) {
+        // In the third frame, two have reached the screen.
+        self.platform.frames += 1;
+        match self.platform.frames {
+            1 | 2 => ctx.request_repaint(),
+            3 => self.platform.marker.clear(),
+            _ => {}
+        }
         while let Ok(e) = self.platform.events.try_recv() {
             match e {
                 session::Event::Open(paths) => {

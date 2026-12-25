@@ -4,8 +4,8 @@
   "description": "A fast text editor",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#23272e",
-  "theme_color": "#23272e",
+  "background_color": "#1b1b1d",
+  "theme_color": "#262628",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
   "file_handlers": [{ "action": "./", "accept": {
     "text/plain": [".txt", ".log", ".md", ".ini", ".cfg", ".conf", ".csv", ".toml", ".yml", ".yaml", ".rs", ".py", ".c", ".h", ".cpp", ".cs", ".java", ".go", ".sh", ".sql", ".ts"],

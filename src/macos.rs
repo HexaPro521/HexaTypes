@@ -10,6 +10,7 @@ use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
 use objc2_foundation::{NSArray, NSURL};
 use winit::event_loop::EventLoop;
+use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
 static WAKE: OnceLock<egui::Context> = OnceLock::new();
@@ -62,9 +63,15 @@ fn extend_delegate(mtm: MainThreadMarker) {
 
 /// Files that started the app arrive before the window exists, so the methods have to be
 /// in place between creating the event loop and running it.
-pub fn run(options: eframe::NativeOptions, app: eframe::AppCreator) -> eframe::Result {
-    let events = EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+pub fn events() -> eframe::Result<EventLoop<eframe::UserEvent>> {
+    let events = EventLoop::with_user_event().build()?;
     extend_delegate(MainThreadMarker::new().expect("main thread"));
-    let mut app = eframe::create_native("HexaTypes", options, app, &events);
-    Ok(events.run_app(&mut app)?)
+    Ok(events)
+}
+
+pub fn run(
+    events: &mut EventLoop<eframe::UserEvent>, options: eframe::NativeOptions, app: eframe::AppCreator,
+) -> eframe::Result {
+    let mut app = eframe::create_native("HexaTypes", options, app, events);
+    Ok(events.run_app_on_demand(&mut app)?)
 }

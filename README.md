@@ -19,8 +19,19 @@ the next start. Settings, session and backups live in `%APPDATA%\HexaTypes`,
     gh run download                # fetches the results of a run
 
 - Linux: `packaging/linux.sh <program> <folder>` makes a `.deb` and a `.tar.gz` with an install script.
+- 32-bit Windows: `cargo build --release --target i686-pc-windows-msvc`.
+- 32-bit Linux: `cargo zigbuild --release --target i686-unknown-linux-gnu.2.31`, or
+  `armv7-unknown-linux-gnueabihf.2.31` for ARM (needs `pip install cargo-zigbuild`), then `packaging/linux.sh`.
+  32-bit programs open files up to 200 MB, others up to 1 GB, and don't use DirectX.
 - macOS: `packaging/macos.sh <program> <folder>` makes the app and a `.dmg`. It is signed without an
   identity unless `SIGN_IDENTITY` names one, so macOS asks before the first start.
+
+Panels, tabs, menus, scrolling and the caret move smoothly. Typed text always appears at once. Settings >
+Animations turns this off, and it starts turned off where Windows, macOS or the browser is set to reduce motion.
+
+The desktop versions draw with DirectX 12, Vulkan or Metal, and fall back to OpenGL. The settings show
+what is in use and can choose another one. The website and the Android app draw with WebGL, which the
+browser itself runs on the interface of the system.
 
 On Macs the shortcuts use Cmd, and Option moves by words. File dialogs on Linux need
 `xdg-desktop-portal` (part of most desktops) or `zenity`.
@@ -59,4 +70,15 @@ is enough to install it, but not for the Play Store: see `android/app/build.grad
 | `commands.rs` | Command names and shortcuts |
 | `app.rs` | Window, menus, tabs, panels, dialogs |
 | `app/native.rs`, `app/web.rs` | What differs between desktop and web/Android |
+| `graphics.rs` | Choice of Vulkan, DirectX, Metal or OpenGL |
 | `macos.rs` | Files opened from the Finder, Quit |
+
+## Releases
+
+`release.ps1` in the folder above this one makes the downloads of every Hexa app in the same way:
+
+    ..\release.ps1 HexaTypes
+
+They go to `Releases\HexaTypes\<version>` there, as `HexaTypes-<version>-<system>`, with their checksums.
+The look (colours, fonts, the gradient, icons) is shared too: change it in `Shared\hexa-ui`, then run
+`Shared\sync.ps1`, which updates the copy in `vendor/hexa-ui`.

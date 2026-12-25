@@ -1,11 +1,12 @@
 [package]
 name = "hexatypes"
-version = "0.2.0"
+version = "0.4.0"
 edition = "2024"
 description = "A fast text editor for Windows, macOS, Linux, Android and the web"
 build = "build.rs"
 
 [dependencies]
+hexa-ui = { path = "vendor/hexa-ui" }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
 encoding_rs = "0.8"
 regex = "1"
@@ -19,11 +20,12 @@ web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dirs = "7"
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "system_fonts"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "system_fonts", "wgpu_no_default_features"] }
 ignore = "0.4"
 rfd = "0.18"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 eframe = { version = "0.38.1", default-features = false, features = ["wayland", "x11"] }
 # Window frames for desktops that leave them to the program, such as GNOME on Wayland.
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita", "wayland-dlopen"] }
@@ -32,19 +34,22 @@ winit = { version = "0.30", default-features = false, features = ["wayland-csd-a
 xattr = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+egui-wgpu = { version = "0.38.1", default-features = false, features = ["macos-window-resize-jitter-fix"] }
+wgpu = { version = "30", default-features = false, features = ["metal"] }
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSURL"] }
 winit = { version = "0.30", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["dx12", "vulkan"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
 wasm-bindgen = "=0.2.130" # must equal the wasm-bindgen command line tool
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "MediaQueryList", "Window"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 egui-winit = { version = "0.38.1", default-features = false }

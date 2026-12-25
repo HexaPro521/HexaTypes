@@ -56,6 +56,9 @@ struct Doc {
     stamp: Option<Stamp>,
     /// Buffer version last handed to the backup writer.
     backed_up: Option<u64>,
+    /// How far the tab has grown to its full width, which is `width`.
+    grown: f32,
+    width: f32,
 }
 
 impl Doc {
@@ -134,6 +137,7 @@ struct Toast {
     text: String,
     error: bool,
     until: f64,
+    since: f64,
 }
 
 pub struct App {
@@ -154,6 +158,10 @@ pub struct App {
     modal: Option<Modal>,
     closing: VecDeque<u64>,
     toasts: Vec<Toast>,
+    /// Closed tabs whose place is shrinking: position, width, part that is left.
+    gaps: Vec<(usize, f32, f32)>,
+    /// The setting that the interface style was last made for.
+    animated: Option<bool>,
     line_clip: Option<String>,
     focus_editor: bool,
     scroll_to_tab: bool,
@@ -219,6 +227,8 @@ impl App {
             modal: None,
             closing: VecDeque::new(),
             toasts: vec![],
+            gaps: vec![],
+            animated: None,
             line_clip: None,
             focus_editor: true,
             scroll_to_tab: true,
@@ -261,6 +271,8 @@ impl App {
             eol: Eol::DEFAULT,
             stamp: None,
             backed_up: None,
+            grown: 0.0,
+            width: 0.0,
         });
         self.activate(self.docs.len() - 1);
     }
@@ -282,7 +294,7 @@ impl App {
 
     fn toast(&mut self, text: impl Into<String>, error: bool) {
         // The deadline is set when it is first drawn.
-        self.toasts.push(Toast { text: text.into(), error, until: 0.0 });
+        self.toasts.push(Toast { text: text.into(), error, until: 0.0, since: 0.0 });
         if self.toasts.len() > 5 {
             self.toasts.remove(0);
         }
@@ -311,6 +323,8 @@ impl App {
             eol: l.eol,
             stamp,
             backed_up: None,
+            grown: 0.0,
+            width: 0.0,
         };
         (doc, l.mixed_eol)
     }
@@ -327,7 +341,7 @@ impl App {
         self.recent.insert(0, path);
         self.recent.truncate(20);
         if self.docs.get(self.active).is_some_and(|d| d.is_blank()) {
-            self.docs[self.active] = doc;
+            self.docs[self.active] = Doc { grown: 1.0, ..doc };
             self.activate(self.active);
         } else {
             self.docs.push(doc);
@@ -395,6 +409,8 @@ impl App {
             eol: s.eol,
             stamp: s.stamp,
             backed_up: Some(0),
+            grown: 1.0,
+            width: 0.0,
         };
         self.restore_view(doc, s);
     }
@@ -423,6 +439,9 @@ impl App {
     fn close_now(&mut self, uid: u64) {
         let Some(i) = self.index(uid) else { return };
         let d = self.docs.remove(i);
+        if self.settings.animations {
+            self.gaps.push((i, d.width * d.grown, 1.0));
+        }
         self.closed.extend(d.path);
         if self.active > i || self.active >= self.docs.len() {
             self.active = self.active.saturating_sub(1);
@@ -794,12 +813,16 @@ impl App {
     }
 
     fn find_bar(&mut self, ui: &mut Ui) {
-        self.update_matches();
+        let open = self.find.open;
+        if open {
+            self.update_matches();
+        }
         let (enter, shift, esc) =
             ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.shift, i.key_pressed(Key::Escape)));
         let mut close = false;
         let (mut next, mut prev, mut one, mut all, mut changed) = (false, false, false, false, false);
-        Panel::top("find").frame(Frame::side_top_panel(ui.style()).inner_margin(8)).show(ui, |ui| {
+        let frame = Frame::side_top_panel(ui.style()).inner_margin(8);
+        Panel::top("find").frame(frame).show_collapsible(ui, &mut open.clone(), |ui| {
             let f = &mut self.find;
             let narrow = self.narrow;
             let width = if narrow { ui.available_width() - 16.0 } else { 280.0 };
@@ -862,6 +885,9 @@ impl App {
                 });
             }
         });
+        if !open {
+            return; // still sliding away
+        }
         if changed {
             // Search as you type, from where the search began.
             self.update_matches();
@@ -889,7 +915,8 @@ impl App {
         let mut open = None;
         let mut close = false;
         let mut start = false;
-        Panel::bottom("folder_find").resizable(true).default_size(240.0).min_size(100.0).show(ui, |ui| {
+        let panel = Panel::bottom("folder_find").resizable(true).drag_to_open(false).default_size(240.0).min_size(100.0);
+        panel.show_collapsible(ui, &mut self.folder_find.open.clone(), |ui| {
             ui.add_space(4.0);
             let f = &mut self.folder_find;
             let narrow = self.narrow;
@@ -1000,6 +1027,7 @@ impl App {
     }
 
     fn palette_ui(&mut self, ctx: &Context) {
+        let k = ctx.animate_bool_responsive(Id::unique("palette_in"), self.palette.is_some());
         let Some(mut p) = self.palette.take() else { return };
         if let Some(files) = p.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             p.files = files;
@@ -1026,7 +1054,7 @@ impl App {
         let width = (ctx.content_rect().width() - 40.0).min(600.0);
         let area = egui::Area::new(Id::unique("palette"))
             .order(egui::Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, if self.narrow { 8.0 } else { 60.0 }))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, if self.narrow { 8.0 } else { 60.0 } - 14.0 * (1.0 - k)))
             .show(ctx, |ui| {
                 Frame::popup(ui.style()).inner_margin(8).show(ui, |ui| {
                     ui.set_width(width);
@@ -1223,6 +1251,18 @@ impl App {
         let mut activate = None;
         let mut close = None;
         let mut swap = None;
+        let step = if self.settings.animations { ui.input(|i| i.stable_dt).min(0.05) / 0.14 } else { 1.0 };
+        for d in &mut self.docs {
+            d.grown = (d.grown + step).min(1.0);
+        }
+        for g in &mut self.gaps {
+            g.2 -= step;
+        }
+        self.gaps.retain(|g| g.2 > 0.0);
+        if !self.gaps.is_empty() || self.docs.iter().any(|d| d.grown < 1.0) {
+            ui.ctx().request_repaint();
+        }
+        let mut widths = vec![];
         let frame = Frame::new().fill(t.panel);
         Panel::top("tabs").frame(frame).exact_size(34.0).show_separator_line(false).show(ui, |ui| {
             ScrollArea::horizontal()
@@ -1232,7 +1272,15 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         let mut rects = vec![];
+                        let mut marker = None;
+                        let left = ui.min_rect().left();
+                        let gap = |ui: &mut Ui, hit: &dyn Fn(usize) -> bool| {
+                            for g in self.gaps.iter().filter(|g| hit(g.0)) {
+                                ui.allocate_exact_size(vec2(g.1 * g.2 * g.2, 34.0), Sense::hover());
+                            }
+                        };
                         for (i, d) in self.docs.iter().enumerate() {
+                            gap(ui, &|at| at == i);
                             let on = i == self.active;
                             let color = if on { t.fg } else { t.dim };
                             // Tell equal names apart by their folder.
@@ -1243,32 +1291,37 @@ impl App {
                                 _ => d.title.clone(),
                             };
                             let g = ui.painter().layout_no_wrap(label, FontId::proportional(13.0), color);
-                            let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 44.0, 34.0), Sense::hover());
+                            let full = g.size().x + 44.0;
+                            widths.push(full);
+                            let grown = egui::emath::easing::cubic_out(d.grown);
+                            let (rect, _) = ui.allocate_exact_size(vec2(full * grown, 34.0), Sense::hover());
+                            let paint = ui.painter().with_clip_rect(rect.expand2(vec2(1.0, 0.0)).intersect(ui.clip_rect()));
                             let id = Id::unique(("tab", d.uid));
                             let r = ui.interact(rect, id, Sense::click_and_drag());
                             rects.push((rect, r.dragged()));
+                            let near = theme::fade(ui, id.with("fade"), r.hovered());
                             if on {
-                                ui.painter().rect_filled(rect, 0.0, t.bg);
-                                ui.painter().hline(rect.x_range(), rect.top() + 1.0, Stroke::new(2.0, t.accent));
-                                if std::mem::take(&mut self.scroll_to_tab) {
+                                paint.rect_filled(rect, 0.0, t.bg);
+                                marker = Some(rect.x_range());
+                                if d.grown == 1.0 && std::mem::take(&mut self.scroll_to_tab) {
                                     ui.scroll_to_rect(rect, None);
                                 }
-                            } else if r.hovered() {
-                                ui.painter().rect_filled(rect, 0.0, t.line);
+                            } else if near > 0.0 {
+                                paint.rect_filled(rect, 0.0, t.line.gamma_multiply(near));
                             }
-                            ui.painter().vline(rect.right(), rect.y_range().shrink(8.0), Stroke::new(1.0, t.border));
-                            ui.painter().galley(pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, color);
+                            paint.vline(rect.right(), rect.y_range().shrink(8.0), Stroke::new(1.0, t.border));
+                            paint.galley(pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, color);
                             let c = pos2(rect.right() - 16.0, rect.center().y);
                             let xr = egui::Rect::from_center_size(c, vec2(20.0, 20.0));
                             let x = ui.interact(xr, id.with("x"), Sense::click()).on_hover_text("Close");
                             if d.dirty() && !x.hovered() {
-                                ui.painter().circle_filled(c, 4.0, if on { t.accent } else { t.dim });
-                            } else if on || r.hovered() || x.hovered() {
+                                paint.circle_filled(c, 4.0, if on { t.accent } else { t.dim });
+                            } else if d.grown == 1.0 && (on || r.hovered() || x.hovered()) {
                                 if x.hovered() {
-                                    ui.painter().rect_filled(xr, 4.0, t.faint);
+                                    paint.rect_filled(xr, 4.0, t.faint);
                                 }
                                 for s in [-1.0, 1.0] {
-                                    ui.painter().line_segment(
+                                    paint.line_segment(
                                         [c + vec2(-3.5, -3.5 * s), c + vec2(3.5, 3.5 * s)],
                                         Stroke::new(1.3, color),
                                     );
@@ -1288,6 +1341,15 @@ impl App {
                             if let Some(p) = &d.path {
                                 r.on_hover_text(show_path(p));
                             }
+                        }
+                        gap(ui, &|at| at >= self.docs.len());
+                        // The mark of the active tab slides along.
+                        if let Some(x) = marker {
+                            let time = ui.style().animation_time;
+                            let at = |name, x: f32| left + ui.ctx().animate_value_with_time(Id::unique(name), x - left, time);
+                            let (a, b) = (at("tab_mark_a", x.min), at("tab_mark_b", x.max));
+                            let y = ui.min_rect().top() + 1.0;
+                            ui.painter().hline(a..=b, y, Stroke::new(2.0, t.accent));
                         }
                         // Drag to reorder.
                         if let Some(from) = rects.iter().position(|r| r.1) {
@@ -1310,6 +1372,9 @@ impl App {
                     });
                 });
         });
+        for (d, w) in self.docs.iter_mut().zip(widths) {
+            d.width = w;
+        }
         if let Some(i) = activate {
             if i != self.active {
                 self.activate(i);
@@ -1437,9 +1502,9 @@ impl App {
         let panel = if self.narrow {
             Panel::left("sidebar_narrow").resizable(false).exact_size(ui.available_width() * 0.75)
         } else {
-            Panel::left("sidebar").resizable(true).default_size(230.0).min_size(140.0)
+            Panel::left("sidebar").resizable(true).drag_to_open(false).default_size(230.0).min_size(140.0)
         };
-        panel.show(ui, |ui| {
+        panel.show_collapsible(ui, &mut self.settings.sidebar.clone(), |ui| {
             ui.add_space(6.0);
             let Some(root) = self.folder.clone() else {
                 ui.vertical_centered(|ui| {
@@ -1498,24 +1563,25 @@ impl App {
         let entries = self.tree[dir].clone();
         let current = self.docs[self.active].path.clone();
         for (p, is_dir) in entries {
-            let open = self.expanded.contains(&p);
+            let id = Id::unique(("tree", &p));
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+            state.set_open(self.expanded.contains(&p));
+            let k = if is_dir { state.openness(ui.ctx()) } else { 0.0 };
             let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
             if ui.is_rect_visible(rect) {
                 let v = ui.visuals();
                 if current.as_ref() == Some(&p) {
                     ui.painter().rect_filled(rect, 4.0, v.selection.bg_fill);
-                } else if r.hovered() || r.context_menu_opened() {
-                    ui.painter().rect_filled(rect, 4.0, v.widgets.inactive.bg_fill);
+                } else {
+                    let near = theme::fade(ui, r.id.with("fade"), r.hovered() || r.context_menu_opened());
+                    ui.painter().rect_filled(rect, 4.0, v.widgets.inactive.bg_fill.gamma_multiply(near));
                 }
                 let x = rect.left() + 6.0 + depth as f32 * 14.0;
                 let (y, dim) = (rect.center().y, v.weak_text_color());
                 if is_dir {
                     let c = pos2(x + 4.0, y);
-                    let pts = if open {
-                        vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)]
-                    } else {
-                        vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)]
-                    };
+                    let turn = egui::emath::Rot2::from_angle(k * std::f32::consts::FRAC_PI_2);
+                    let pts = [vec2(-2.0, -4.0), vec2(2.0, 0.0), vec2(-2.0, 4.0)].map(|v| c + turn * v).to_vec();
                     ui.painter().line(pts, Stroke::new(1.3, dim));
                 }
                 let clip = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -1555,8 +1621,8 @@ impl App {
                     ui.close();
                 }
             });
-            if is_dir && self.expanded.contains(&p) {
-                self.tree_level(ui, &p, depth + 1, row, act);
+            if k > 0.0 || (is_dir && state.is_open()) {
+                state.show_body_unindented(ui, |ui| self.tree_level(ui, &p, depth + 1, row, act));
             }
         }
     }
@@ -1564,12 +1630,17 @@ impl App {
     // ---- dialogs -------------------------------------------------------
 
     fn modal_ui(&mut self, ctx: &Context) {
+        let id = Id::unique("modal");
+        let k = ctx.animate_bool_responsive(id.with("in"), self.modal.is_some());
         let Some(mut modal) = self.modal.take() else { return };
         let mut keep = true;
         let title = |app: &Self, uid: u64| app.index(uid).map(|i| app.docs[i].title.clone()).unwrap_or_default();
         let mut choice = 0;
         let enter = ctx.input(|i| i.key_pressed(Key::Enter));
-        let response = egui::Modal::new(Id::unique("modal")).frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
+        let response = egui::Modal::new(id)
+            .area(egui::Modal::default_area(id).anchor(Align2::CENTER_CENTER, vec2(0.0, 14.0 * (1.0 - k))))
+            .frame(Frame::popup(&ctx.global_style()).inner_margin(18))
+            .show(ctx, |ui| {
             ui.set_width((ui.ctx().content_rect().width() - 60.0).clamp(200.0, 400.0));
             let mut ask = |ui: &mut Ui, head: String, body: &str, buttons: &[&str]| {
                 ui.heading(head);
@@ -1578,7 +1649,8 @@ impl App {
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (i, b) in buttons.iter().enumerate().rev() {
-                        if ui.button(*b).clicked() || (i == 0 && enter) {
+                        let r = if i == 0 { hexa_ui::primary(ui, &hexa_ui::TYPES, *b) } else { ui.button(*b) };
+                        if r.clicked() || (i == 0 && enter) {
                             choice = i + 1;
                         }
                     }
@@ -1629,14 +1701,14 @@ impl App {
                         if ui.button("Cancel").clicked() {
                             choice = 2;
                         }
-                        if ui.button("OK").clicked() || enter {
+                        if hexa_ui::primary(ui, &hexa_ui::TYPES, "OK").clicked() || enter {
                             choice = 1;
                         }
                     });
                 }
                 Modal::Settings => {
                     self.settings_ui(ui);
-                    if ui.button("Done").clicked() {
+                    if hexa_ui::primary(ui, &hexa_ui::TYPES, "Done").clicked() {
                         choice = 1;
                     }
                 }
@@ -1725,6 +1797,26 @@ impl App {
             });
             ui.end_row();
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use crate::session::Graphics;
+                let label = |g: Graphics| match g {
+                    Graphics::DirectX => "DirectX 12",
+                    Graphics::OpenGl => "OpenGL",
+                    Graphics::Vulkan => "Vulkan",
+                    Graphics::Automatic => "Automatic",
+                };
+                ui.label("Graphics, from the next start");
+                egui::ComboBox::from_id_salt("graphics").selected_text(label(s.graphics)).show_ui(ui, |ui| {
+                    for g in crate::graphics::choices() {
+                        ui.selectable_value(&mut s.graphics, *g, label(*g));
+                    }
+                });
+                ui.end_row();
+                ui.label("In use now");
+                ui.label(&self.platform.graphics);
+                ui.end_row();
+            }
             ui.label("Font size");
             ui.add(egui::Slider::new(&mut s.font_size, 6.0..=60.0).step_by(1.0));
             ui.end_row();
@@ -1741,6 +1833,7 @@ impl App {
             (&mut s.auto_close, "Close brackets and quotes automatically"),
             (&mut s.trim_on_save, "Trim trailing whitespace when saving"),
             (&mut s.final_newline, "End files with a line break when saving"),
+            (&mut s.animations, "Animations"),
         ] {
             ui.checkbox(v, label);
         }
@@ -1811,13 +1904,26 @@ impl App {
         for t in &mut self.toasts {
             if t.until == 0.0 {
                 t.until = now + if t.error { 9.0 } else { 5.0 };
+                t.since = now;
             }
         }
         self.toasts.retain(|t| t.until > now);
         if self.toasts.is_empty() {
             return;
         }
-        ctx.request_repaint_after(Duration::from_millis(300));
+        const MOVE: f64 = 0.18;
+        let animate = self.settings.animations;
+        // Slides in, stays, and fades at the end.
+        let shown = |t: &Toast| {
+            let k = ((now - t.since + 0.008) / MOVE).min((t.until - now) / MOVE).clamp(0.0, 1.0) as f32;
+            if animate { egui::emath::easing::cubic_out(k) } else { 1.0 }
+        };
+        let wait = if self.toasts.iter().any(|t| shown(t) < 1.0) {
+            0.0
+        } else {
+            self.toasts.iter().map(|t| t.until - now - if animate { MOVE } else { 0.0 }).fold(9.0, f64::min).max(0.0)
+        };
+        ctx.request_repaint_after(Duration::from_secs_f64(wait));
         let mut gone = None;
         egui::Area::new(Id::unique("toasts"))
             .order(egui::Order::Foreground)
@@ -1825,17 +1931,24 @@ impl App {
             .show(ctx, |ui| {
                 for (i, t) in self.toasts.iter().enumerate() {
                     let color = if t.error { ui.visuals().error_fg_color } else { ui.visuals().text_color() };
-                    let r = Frame::popup(ui.style()).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                        ui.set_max_width(380.0_f32.min(ui.ctx().content_rect().width() - 80.0));
-                        ui.add(egui::Label::new(RichText::new(&t.text).color(color)).wrap());
+                    let k = shown(t);
+                    let slide = egui::emath::TSTransform::from_translation(vec2(30.0 * (1.0 - k), 0.0));
+                    let r = ui.with_visual_transform(slide, |ui| {
+                        ui.multiply_opacity(k);
+                        Frame::popup(ui.style()).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                            ui.set_max_width(380.0_f32.min(ui.ctx().content_rect().width() - 80.0));
+                            ui.add(egui::Label::new(RichText::new(&t.text).color(color)).wrap());
+                        })
                     });
-                    if r.response.interact(Sense::click()).clicked() {
+                    if r.inner.response.interact(Sense::click()).clicked() {
                         gone = Some(i);
                     }
                 }
             });
         if let Some(i) = gone {
-            self.toasts.remove(i);
+            let t = &mut self.toasts[i];
+            t.until = t.until.min(now + if animate { MOVE } else { 0.0 });
+            ctx.request_repaint();
         }
     }
 
@@ -1853,6 +1966,10 @@ impl App {
             ThemeChoice::Dark => egui::ThemePreference::Dark,
         });
         let t = Theme::get(ctx.global_style().visuals.dark_mode);
+        if self.animated != Some(self.settings.animations) {
+            self.animated = Some(self.settings.animations);
+            theme::set_animations(&ctx, self.settings.animations);
+        }
         self.detect_touch(&ctx);
         self.narrow = ctx.content_rect().width() < 600.0;
 
@@ -1895,6 +2012,7 @@ impl App {
         self.pump_closing();
 
         let mut out = vec![];
+        hexa_ui::strip(ui, &hexa_ui::TYPES);
         self.menu_bar(ui, &mut out);
         let typing = self.touch && self.docs[self.active].view.typing;
         // A phone with an open keyboard has no room to spare.
@@ -1904,16 +2022,11 @@ impl App {
         if self.touch {
             self.key_bar(ui, &mut out);
         }
-        if self.settings.sidebar {
-            self.sidebar(ui, &mut out);
-        }
+        // Closed panels are called too, because they slide away first.
+        self.sidebar(ui, &mut out);
         self.tab_bar(ui, t, &mut out);
-        if self.find.open {
-            self.find_bar(ui);
-        }
-        if self.folder_find.open {
-            self.folder_find_panel(ui);
-        }
+        self.find_bar(ui);
+        self.folder_find_panel(ui);
         self.update_matches();
         CentralPanel::default().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
             let d = &mut self.docs[self.active];
@@ -1933,6 +2046,7 @@ impl App {
                 line_numbers: self.settings.line_numbers,
                 whitespace: self.settings.whitespace,
                 auto_close: self.settings.auto_close,
+                animate: self.settings.animations,
                 matches: &self.find.hits,
                 touch: self.touch,
                 extend: self.shift,
@@ -1975,10 +2089,9 @@ fn row(ui: &mut Ui, name: &str, extra: &str, selected: bool) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let v = ui.visuals();
-        if selected || r.hovered() {
-            let c = if selected { v.selection.bg_fill } else { v.widgets.inactive.bg_fill };
-            ui.painter().rect_filled(rect, 4.0, c);
-        }
+        let near = theme::fade(ui, r.id.with("fade"), r.hovered());
+        let c = if selected { v.selection.bg_fill } else { v.widgets.inactive.bg_fill.gamma_multiply(near) };
+        ui.painter().rect_filled(rect, 4.0, c);
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let left = rect.left() + 8.0;
         let used = p.text(pos2(left, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), v.text_color());

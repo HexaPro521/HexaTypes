@@ -36,12 +36,24 @@ pub struct Settings {
     pub trim_on_save: bool,
     pub final_newline: bool,
     pub sidebar: bool,
+    pub animations: bool,
+    /// Used at the next start.
+    pub graphics: Graphics,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum Graphics {
+    #[default]
+    Automatic,
+    DirectX,
+    Vulkan,
+    OpenGl,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemeChoice::System,
+            theme: ThemeChoice::Dark,
             font: crate::theme::FONTS[0].0.into(),
             font_size: 14.0,
             tab: 4,
@@ -53,8 +65,32 @@ impl Default for Settings {
             trim_on_save: false,
             final_newline: false,
             sidebar: true,
+            animations: !reduced_motion(),
+            graphics: Graphics::Automatic,
         }
     }
+}
+
+/// Whether the system is set to avoid animations. Linux has no common way to ask.
+fn reduced_motion() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+        let mut on = 1i32;
+        let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+        ok != 0 && on == 0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let query = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten());
+        query.is_some_and(|q| q.matches())
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_arch = "wasm32")))]
+    false
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
