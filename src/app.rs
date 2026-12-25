@@ -11,7 +11,7 @@ use eframe::egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, ViewportCommand, pos2, vec2,
 };
 
-use crate::buffer::{Buffer, Case, Motion, Sel};
+use crate::buffer::{After, Buffer, Case, Kind, Motion, Sel};
 use crate::commands::{self, Cmd};
 use crate::editor::{self, View};
 use crate::fileio::{self, Encoding, Eol, Stamp};
@@ -673,6 +673,29 @@ impl App {
                     b.select(to, to);
                 }
             }
+            Cmd::JsonFormat | Cmd::JsonMinify => {
+                let b = &mut self.cur().buf;
+                let m = b.main();
+                let r = if m.is_empty() { 0..b.len() } else { m.start()..m.end() };
+                let unit = if b.spaces { " ".repeat(b.tab) } else { "\t".into() };
+                let old = b.text(r.clone());
+                match crate::json::format(&old, (cmd == Cmd::JsonFormat).then_some(&unit)) {
+                    Ok(mut new) => {
+                        if old.ends_with('\n') {
+                            new.push('\n');
+                        }
+                        b.edit(vec![(r.start, r.end, new)], After::Map, Kind::Other);
+                    }
+                    Err(e) => self.toast(format!("This is not valid JSON: {e}"), true),
+                }
+            }
+            Cmd::Mark => self.cur().buf.toggle_mark(),
+            Cmd::ClearMarks => self.cur().buf.clear_marks(),
+            Cmd::NextMark | Cmd::PrevMark => {
+                if !self.cur().buf.to_mark(cmd == Cmd::NextMark) {
+                    self.toast(format!("No bookmarks yet. {} sets one.", commands::def(Cmd::Mark).shortcut()), false);
+                }
+            }
             Cmd::Wrap => self.settings.wrap ^= true,
             Cmd::Whitespace => self.settings.whitespace ^= true,
             Cmd::LineNumbers => self.settings.line_numbers ^= true,
@@ -1176,7 +1199,7 @@ impl App {
             ),
             (
                 "Search",
-                &[&[Find, Replace, FindNext, FindPrev], &[FindInFiles], &[QuickOpen, GotoLine, Bracket]],
+                &[&[Find, Replace, FindNext, FindPrev], &[FindInFiles], &[QuickOpen, GotoLine, Bracket], &[Mark, NextMark, PrevMark, ClearMarks]],
             ),
             (
                 "View",
@@ -1221,7 +1244,7 @@ impl App {
                             ui.menu_button("Transform", |ui| {
                                 for c in [
                                     Upper, Lower, Title, SortAsc, SortDesc, Unique, Reverse, Trim, TabsToSpaces,
-                                    SpacesToTabs,
+                                    SpacesToTabs, JsonFormat, JsonMinify,
                                 ] {
                                     self.menu_item(ui, c, out);
                                 }

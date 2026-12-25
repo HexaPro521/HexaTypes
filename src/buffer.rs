@@ -119,6 +119,8 @@ pub struct Buffer {
     wrap: WrapMap,
     /// Lexer state at the start of each line, valid as far as it goes.
     pub lex: Vec<LexState>,
+    /// Bookmarked lines, by the position where they start. Sorted.
+    marks: Vec<usize>,
 }
 
 fn class(c: char) -> u8 {
@@ -151,6 +153,7 @@ impl Buffer {
             spaces: true,
             wrap: WrapMap::default(),
             lex: vec![],
+            marks: vec![],
         };
         b.detect_indent();
         b
@@ -253,7 +256,50 @@ impl Buffer {
         !self.redo.is_empty()
     }
 
+    /// The bookmarked lines.
+    pub fn marks(&self) -> Vec<usize> {
+        let mut lines: Vec<usize> = self.marks.iter().map(|p| self.line_of(*p)).collect();
+        lines.dedup();
+        lines
+    }
+    /// Sets a bookmark on the current line or removes it.
+    pub fn toggle_mark(&mut self) {
+        let line = self.line_of(self.main().head);
+        let old = self.marks.len();
+        let rope = &self.rope;
+        self.marks.retain(|p| rope.char_to_line(*p) != line);
+        if self.marks.len() == old {
+            self.marks.push(self.line_start(line));
+            self.marks.sort_unstable();
+        }
+    }
+    pub fn clear_marks(&mut self) {
+        self.marks.clear();
+    }
+    /// Goes to the next bookmark, or to the first one after the last.
+    pub fn to_mark(&mut self, next: bool) -> bool {
+        let line = self.line_of(self.main().head);
+        let marks = self.marks();
+        let to = if next {
+            marks.iter().find(|l| **l > line).or(marks.first())
+        } else {
+            marks.iter().rev().find(|l| **l < line).or(marks.last())
+        };
+        let Some(to) = to.map(|l| self.line_start(*l)) else { return false };
+        self.select(to, to);
+        true
+    }
+
     fn apply(&mut self, pos: usize, del: usize, ins: &str) {
+        // Bookmarks move with their lines. New lines put in front of one push it down.
+        let n = ins.chars().count();
+        for m in &mut self.marks {
+            if *m > pos + del || (*m == pos + del && (del > 0 || ins.ends_with('\n'))) {
+                *m = *m + n - del;
+            } else if *m > pos {
+                *m = pos;
+            }
+        }
         let l0 = self.rope.char_to_line(pos);
         let l1 = self.rope.char_to_line(pos + del);
         self.rope.remove(pos..pos + del);
@@ -1478,6 +1524,43 @@ mod tests {
         let mut b = buf("only");
         b.delete_lines();
         assert_eq!(s(&b), "");
+    }
+
+    #[test]
+    fn bookmarks_stay_on_their_lines() {
+        let mut b = buf("a\nb\nc\nd");
+        for p in [2, 6] {
+            b.select(p, p);
+            b.toggle_mark();
+        }
+        assert_eq!(b.marks(), [1, 3]);
+        b.select(0, 0);
+        b.insert("x\ny");
+        assert_eq!(b.marks(), [2, 4]);
+        // Typing on the line, a new line before it and one after it.
+        b.select(5, 5);
+        b.insert("zz");
+        assert_eq!(b.marks(), [2, 4]);
+        b.select(5, 5);
+        b.insert("\n");
+        assert_eq!(b.marks(), [3, 5]);
+        b.undo();
+        assert_eq!(b.marks(), [2, 4]);
+        assert!(b.to_mark(true) && b.line_col().0 == b.line_of(b.main().head) + 1);
+        b.select(0, 0);
+        for want in [2, 4, 2] {
+            b.to_mark(true);
+            assert_eq!(b.line_of(b.main().head), want);
+        }
+        b.to_mark(false);
+        assert_eq!(b.line_of(b.main().head), 4);
+        b.toggle_mark();
+        assert_eq!(b.marks(), [2]);
+        b.select_all();
+        b.insert("");
+        assert_eq!(b.marks(), [0]);
+        b.clear_marks();
+        assert!(!b.to_mark(true));
     }
 
     #[test]

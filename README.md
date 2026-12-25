@@ -6,7 +6,8 @@ A text editor for Windows, macOS, Linux, Android and the web, written in Rust.
     hexatypes file.txt folder  # opens files and a folder in the running window
     cargo test                 # includes tests that drive the whole interface
 
-Press Ctrl+Shift+P for all commands and their shortcuts.
+Press Ctrl+Shift+P for all commands and their shortcuts. Ctrl+F2 marks a line and F2 goes to the next mark, until
+the file is closed. Edit > Transform changes case, sorts lines, and makes JSON readable or short.
 
 Unsaved text is kept: closing the window never asks, and everything is back at
 the next start. Settings, session and backups live in `%APPDATA%\HexaTypes`,

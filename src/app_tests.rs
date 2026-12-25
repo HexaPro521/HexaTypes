@@ -153,6 +153,29 @@ fn typing_and_shortcuts() {
 }
 
 #[test]
+fn json_and_bookmarks() {
+    let mut r = Rig::new("json");
+    r.step(vec![Event::Paste("{\"b\":[1,2],\"a\":{}}\n".into())]);
+    let ctx = r.ctx.clone();
+    r.app.run(&ctx, Cmd::JsonFormat);
+    assert_eq!(r.body(), "{\n    \"b\": [\n        1,\n        2\n    ],\n    \"a\": {}\n}\n");
+    r.app.run(&ctx, Cmd::JsonMinify);
+    assert_eq!(r.body(), "{\"b\":[1,2],\"a\":{}}\n");
+    r.key(CTRL, Key::Z);
+    r.key(CTRL, Key::Home);
+    r.key(CTRL, Key::F2);
+    r.key(NONE, Key::ArrowDown);
+    r.key(NONE, Key::ArrowDown);
+    r.key(CTRL, Key::F2);
+    assert_eq!(r.app.docs[0].buf.marks(), [0, 2]);
+    r.key(NONE, Key::F2);
+    assert_eq!(r.app.docs[0].buf.line_col().0, 1);
+    r.key(SHIFT, Key::F2);
+    assert_eq!(r.app.docs[0].buf.line_col().0, 3);
+    r.finish();
+}
+
+#[test]
 fn mouse_selection() {
     let mut r = Rig::new("mouse");
     r.step(vec![Event::Paste("hello world\nsecond line\nthird".into())]);
@@ -386,6 +409,7 @@ fn monkey(mut seed: u64) {
     let skip = [Cmd::Open, Cmd::OpenFolder, Cmd::Save, Cmd::SaveAs, Cmd::SaveAll, Cmd::Reveal, Cmd::Exit];
     let texts = ["(", "word ", "日本", "\"", "\t", "x", "é", "/* ", "'"];
     for _ in 0..500 {
+
         match rnd(10) {
             0..=2 => {
                 let c = commands::ALL[rnd(commands::ALL.len())].cmd;

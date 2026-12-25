@@ -7,6 +7,7 @@ mod editor;
 mod fileio;
 #[cfg(not(target_arch = "wasm32"))]
 mod graphics;
+mod json;
 mod layout;
 #[cfg(target_os = "macos")]
 mod macos;

@@ -587,6 +587,7 @@ fn paint(ui: &Ui, buf: &mut Buffer, view: &mut View, cfg: &Config, rect: Rect, b
     let window_focused = ui.input(|i| i.focused);
     let main = buf.main();
     let main_line = buf.line_of(main.head);
+    let marks = buf.marks();
     let bracket = buf.matching_bracket();
     let mut caret_alpha = 0.0;
     if focused && window_focused {
@@ -644,6 +645,9 @@ fn paint(ui: &Ui, buf: &mut Buffer, view: &mut View, cfg: &Config, rect: Rect, b
             let line_rect = Rect::from_min_size(pos2(body.left(), y), vec2(body.width(), lh));
             if line == main_line && main.is_empty() {
                 base.rect_filled(Rect::from_x_y_ranges(rect.left()..=body.right(), line_rect.y_range()), 0.0, t.line);
+            }
+            if sub == 0 && marks.binary_search(&line).is_ok() {
+                base.circle_filled(pos2(rect.left() + 0.6 * cw, y + lh / 2.0), 0.32 * cw, t.accent);
             }
             if cfg.line_numbers && sub == 0 {
                 let color = if line == main_line { t.fg } else { t.dim };

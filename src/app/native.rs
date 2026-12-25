@@ -222,6 +222,8 @@ impl App {
                 }
                 p
             }
+            // Tests press keys at random; a dialog of the system would wait for a person.
+            None if cfg!(test) => return Saved::Failed,
             None => {
                 let mut dlg = rfd::FileDialog::new().set_file_name(if d.path.is_some() || d.title.contains('.') {
                     d.title.clone()
@@ -306,6 +308,9 @@ impl App {
     pub(super) fn refresh_folder(&mut self) {}
 
     pub(super) fn open_dialog(&mut self) {
+        if cfg!(test) {
+            return;
+        }
         let mut dlg = rfd::FileDialog::new();
         let here = self.docs[self.active].path.as_deref().and_then(Path::parent);
         if let Some(d) = here.or(self.folder.as_deref()) {
@@ -317,6 +322,9 @@ impl App {
     }
 
     pub(super) fn open_folder_dialog(&mut self) {
+        if cfg!(test) {
+            return;
+        }
         if let Some(d) = rfd::FileDialog::new().pick_folder() {
             self.set_folder(&d);
         }
