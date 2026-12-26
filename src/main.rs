@@ -2,6 +2,7 @@
 
 mod app;
 mod buffer;
+mod coding;
 mod commands;
 mod editor;
 mod fileio;

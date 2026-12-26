@@ -689,6 +689,26 @@ impl App {
                     Err(e) => self.toast(format!("This is not valid JSON: {e}"), true),
                 }
             }
+            Cmd::NumberLines => self.cur().buf.map_lines(|v| {
+                let wide = v.len().to_string().len();
+                v.iter_mut().enumerate().for_each(|(i, l)| *l = format!("{:>wide$}  {l}", i + 1));
+            }),
+            Cmd::Base64Encode | Cmd::Base64Decode | Cmd::UrlEncode | Cmd::UrlDecode => {
+                let b = &mut self.cur().buf;
+                let m = b.main();
+                let r = if m.is_empty() { 0..b.len() } else { m.start()..m.end() };
+                let old = b.text(r.clone());
+                let new = match cmd {
+                    Cmd::Base64Encode => Ok(crate::coding::base64(&old)),
+                    Cmd::Base64Decode => crate::coding::from_base64(&old),
+                    Cmd::UrlEncode => Ok(crate::coding::url(&old)),
+                    _ => crate::coding::from_url(&old),
+                };
+                match new {
+                    Ok(new) => b.edit(vec![(r.start, r.end, new)], After::Map, Kind::Other),
+                    Err(e) => self.toast(e, true),
+                }
+            }
             Cmd::Mark => self.cur().buf.toggle_mark(),
             Cmd::ClearMarks => self.cur().buf.clear_marks(),
             Cmd::NextMark | Cmd::PrevMark => {
@@ -1244,7 +1264,8 @@ impl App {
                             ui.menu_button("Transform", |ui| {
                                 for c in [
                                     Upper, Lower, Title, SortAsc, SortDesc, Unique, Reverse, Trim, TabsToSpaces,
-                                    SpacesToTabs, JsonFormat, JsonMinify,
+                                    SpacesToTabs, NumberLines, JsonFormat, JsonMinify, Base64Encode, Base64Decode,
+                                    UrlEncode, UrlDecode,
                                 ] {
                                     self.menu_item(ui, c, out);
                                 }

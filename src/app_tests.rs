@@ -153,6 +153,24 @@ fn typing_and_shortcuts() {
 }
 
 #[test]
+fn text_becomes_base64_and_back() {
+    let mut r = Rig::new("coding");
+    r.step(vec![Event::Paste("one ä\ntwo".into())]);
+    let ctx = r.ctx.clone();
+    r.app.run(&ctx, Cmd::Base64Encode);
+    assert_eq!(r.body(), "b25lIMOkCnR3bw==");
+    r.app.run(&ctx, Cmd::Base64Decode);
+    assert_eq!(r.body(), "one ä\ntwo");
+    // Not Base64: nothing is changed.
+    r.app.run(&ctx, Cmd::Base64Decode);
+    assert_eq!(r.body(), "one ä\ntwo");
+    r.key(CTRL, Key::A);
+    r.app.run(&ctx, Cmd::NumberLines);
+    assert_eq!(r.body(), "1  one ä\n2  two");
+    r.finish();
+}
+
+#[test]
 fn json_and_bookmarks() {
     let mut r = Rig::new("json");
     r.step(vec![Event::Paste("{\"b\":[1,2],\"a\":{}}\n".into())]);
