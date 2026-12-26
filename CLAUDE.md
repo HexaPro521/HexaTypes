@@ -1,7 +1,7 @@
 # HexaTypes
 
 HexaTypes is a text and code editor for Windows, Linux, macOS, Android and the web, written in Rust with egui/eframe.
-It is one of twelve Hexa apps that look and work alike. `README.md` says what it can do.
+It is one of thirteen Hexa apps that look and work alike. `README.md` says what it can do.
 
 ## Code
 - `buffer.rs`: text, selections, undo, edits. `layout.rs`, `editor.rs`: wrapping, input, drawing.
