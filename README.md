@@ -84,3 +84,9 @@ is enough to install it, but not for the Play Store: see `android/app/build.grad
 They go to `Releases\HexaTypes\<version>` there, as `HexaTypes-<version>-<system>`, with their checksums.
 The look (colours, fonts, the gradient, icons) is shared too: change it in `Shared\hexa-ui`, then run
 `Shared\sync.ps1`, which updates the copy in `vendor/hexa-ui`.
+
+## Licence
+
+HexaTypes is free and open source under the [BSD Zero Clause License](LICENSE): use it, change it, share it or sell it, for any
+purpose. Naming the author is welcome, but not needed. Libraries and fonts by other people keep their own licences, which are
+in [THIRD-PARTY.txt](THIRD-PARTY.txt); pass that file on with the app.

@@ -2,6 +2,7 @@
 name = "hexatypes"
 version = "0.6.0"
 edition = "2024"
+license = "0BSD"
 description = "A fast text editor for Windows, macOS, Linux, Android and the web"
 build = "build.rs"
 
