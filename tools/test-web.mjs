@@ -210,6 +210,29 @@ try {
   await u.go(url);
   step("works offline");
   assert.deepEqual([...t.log, ...u.log], []);
+  // Two files next to each other.
+  const old = "fn area(w: f32, h: f32) -> f32 {\n    w * h\n}\n\n// Draws the picture.\nfn draw() {\n    let size = 10;\n    println!(\"{size}\");\n}\n\nfn old() {}\n";
+  const now = "// Sizes\nfn area(w: f32, h: f32) -> f32 {\n    w * h\n}\n\n// Draws the whole picture.\nfn draw() {\n    let size = 12;\n    println!(\"{size}\");\n}\n";
+  for (const [name, w, h] of [["compare-phone", 390, 844], ["compare", 1100, 720]]) {
+    const c = u;
+    await c.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
+    await sleep(500);
+    for (const [f, text] of [["old.rs", old], ["new.rs", now]]) {
+      await c.js(`${opfs} const h = await file(root, "${f}", ${JSON.stringify(text)}); window.showOpenFilePicker = async () => [h];`);
+      await c.js("host.open()");
+      await c.stored("open " + f, `s.docs.at(-1).path?.endsWith("${f}") || s.docs[s.active].path?.endsWith("${f}")`);
+    }
+    await c.key("P", "KeyP", 80, CTRL | 8);
+    await c.type("Compare");
+    await c.key("Enter", "Enter", 13);
+    await c.key("F7", "F7", 118);
+    await sleep(400);
+    await c.shot(name);
+    assert.deepEqual(c.log, []);
+    await c.key("Escape", "Escape", 27);
+  }
+  step("comparing two files");
+
   console.log("all passed; screenshots in " + shots);
   await quit(0);
 } catch (e) {

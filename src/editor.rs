@@ -560,7 +560,7 @@ fn scrollbars(
 }
 
 /// Lexer state at the start of `line`, or `None` if it takes more frames to get there.
-fn state_at(buf: &mut Buffer, syn: &Syntax, line: usize) -> Option<LexState> {
+pub fn state_at(buf: &mut Buffer, syn: &Syntax, line: usize) -> Option<LexState> {
     if buf.lex.is_empty() {
         buf.lex.push(LexState::default());
     }

@@ -4,6 +4,7 @@ mod app;
 mod buffer;
 mod coding;
 mod commands;
+mod diff;
 mod editor;
 mod fileio;
 #[cfg(not(target_arch = "wasm32"))]

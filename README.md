@@ -10,6 +10,9 @@ Press Ctrl+Shift+P for all commands and their shortcuts. Ctrl+F2 marks a line an
 the file is closed. Edit > Transform changes case, sorts and numbers lines, makes JSON readable or
 short, and turns text into Base64 or parts of web addresses and back.
 
+**Search > Compare Files** shows two open files next to each other, on a phone in one column. Changed words are marked,
+F7 goes to the next difference, and the arrows copy one difference to the other file. A double click goes to that line.
+
 Unsaved text is kept: closing the window never asks, and everything is back at
 the next start. Settings, session and backups live in `%APPDATA%\HexaTypes`,
 `~/Library/Application Support/HexaTypes` or `~/.config/HexaTypes`

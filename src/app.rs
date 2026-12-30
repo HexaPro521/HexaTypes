@@ -22,6 +22,7 @@ use crate::session::{Job, SavedDoc, Session, Settings, ThemeChoice};
 use crate::syntax::{self, Syntax};
 use crate::theme::{self, Theme};
 
+mod compare;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
@@ -154,6 +155,7 @@ pub struct App {
     closed: Vec<PathBuf>,
     find: FindBar,
     folder_find: FolderFind,
+    compare: Option<compare::Compare>,
     palette: Option<Palette>,
     modal: Option<Modal>,
     closing: VecDeque<u64>,
@@ -223,6 +225,7 @@ impl App {
             closed: vec![],
             find: FindBar::default(),
             folder_find: FolderFind::default(),
+            compare: None,
             palette: None,
             modal: None,
             closing: VecDeque::new(),
@@ -278,6 +281,13 @@ impl App {
     }
 
     fn activate(&mut self, i: usize) {
+        let uid = self.docs[i].uid;
+        self.compare = self.compare.take().filter(|c| c.wait.is_some()).map(|mut c| {
+            let (side, _) = c.wait.unwrap();
+            c.side[side] = uid;
+            c.wait = Some((side, true));
+            c
+        });
         self.active = i;
         self.focus_editor = true;
         self.scroll_to_tab = true;
@@ -543,7 +553,11 @@ impl App {
         let i = self.active;
         let syn = self.docs[i].syntax;
         let editing = !commands::def(cmd).global;
+        if self.compare_run(cmd) {
+            return;
+        }
         match cmd {
+            Cmd::Compare => self.start_compare(),
             Cmd::New => self.new_doc(),
             Cmd::Open => self.open_dialog(),
             Cmd::OpenFolder => self.open_folder_dialog(),
@@ -1219,7 +1233,7 @@ impl App {
             ),
             (
                 "Search",
-                &[&[Find, Replace, FindNext, FindPrev], &[FindInFiles], &[QuickOpen, GotoLine, Bracket], &[Mark, NextMark, PrevMark, ClearMarks]],
+                &[&[Find, Replace, FindNext, FindPrev], &[FindInFiles, Compare], &[QuickOpen, GotoLine, Bracket], &[Mark, NextMark, PrevMark, ClearMarks]],
             ),
             (
                 "View",
@@ -2063,7 +2077,7 @@ impl App {
         if !(typing && self.narrow) {
             self.status_bar(ui);
         }
-        if self.touch {
+        if self.touch && self.compare.is_none() {
             self.key_bar(ui, &mut out);
         }
         // Closed panels are called too, because they slide away first.
@@ -2073,6 +2087,10 @@ impl App {
         self.folder_find_panel(ui);
         self.update_matches();
         CentralPanel::default().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
+            if self.compare.is_some() {
+                ui.memory_mut(|m| m.surrender_focus(Id::unique("editor")));
+                return self.compare_ui(ui, t, &mut out);
+            }
             let d = &mut self.docs[self.active];
             let id = Id::unique("editor");
             let overlay = self.palette.is_some() || self.modal.is_some();
@@ -2108,6 +2126,10 @@ impl App {
         });
         for c in out {
             self.run(&ctx, c);
+        }
+        // Here the file dialog has been answered by now. The browser answers later.
+        if let Some(c) = self.compare.as_mut().filter(|_| cfg!(not(target_arch = "wasm32"))) {
+            c.wait = None;
         }
         self.palette_ui(&ctx);
         self.modal_ui(&ctx);

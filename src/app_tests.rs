@@ -643,3 +643,54 @@ fn system_clipboard() {
     // A second connection, like another program has.
     assert_eq!(new().get().as_deref(), Some("from HexaTypes é日"));
 }
+
+#[test]
+fn compare_and_copy() {
+    let r = root("compare");
+    fs::write(r.join("a.rs"), "fn main() {\n    let total = 1;\n    run();\n}\n").unwrap();
+    fs::write(r.join("b.rs"), "// new\nfn main() {\n    let sum = 1;\n    run();\n}\n").unwrap();
+    let mut r = Rig::start(&r, &["a.rs", "b.rs"]);
+    r.wait("both files", |r| r.app.docs.len() == 2);
+    let ctx = r.ctx.clone();
+    r.app.run(&ctx, Cmd::Compare);
+    r.step(vec![]);
+    r.step(vec![]);
+    let hunks = |r: &Rig| r.app.compare.as_ref().unwrap().hunks.len();
+    assert_eq!(hunks(&r), 2);
+    r.key(NONE, Key::F7);
+    assert_eq!(r.app.compare.as_ref().unwrap().at, 1);
+    // Typing goes nowhere while no editor is visible.
+    let before: Vec<_> = r.app.docs.iter().map(|d| d.buf.rope().to_string()).collect();
+    r.text("xyz");
+    assert_eq!(before, r.app.docs.iter().map(|d| d.buf.rope().to_string()).collect::<Vec<_>>());
+    // The second difference to the right, and back.
+    let mut c = r.app.compare.take().unwrap();
+    r.app.copy_change(&mut c, 1, 0);
+    r.app.compare = Some(c);
+    r.step(vec![]);
+    assert_eq!(hunks(&r), 1);
+    assert_eq!(r.app.docs[1].buf.rope().to_string(), "// new\nfn main() {\n    let total = 1;\n    run();\n}\n");
+    r.key(CTRL, Key::Z);
+    assert_eq!((hunks(&r), r.app.docs[1].dirty()), (2, false));
+    // Save stores the side that changed.
+    let mut c = r.app.compare.take().unwrap();
+    r.app.copy_change(&mut c, 0, 0);
+    r.app.compare = Some(c);
+    r.key(CTRL, Key::S);
+    assert!(fs::read_to_string(r.root.join("b.rs")).unwrap().starts_with("fn main"));
+    assert!(r.app.compare.is_some());
+    // Escape goes back to the editor, where typing works again.
+    r.key(NONE, Key::Escape);
+    assert!(r.app.compare.is_none());
+    r.text("z");
+    assert!(r.app.docs.iter().any(|d| d.dirty()));
+    // One file alone asks for another.
+    r.key(CTRL, Key::Z);
+    let uid = r.app.docs[1].uid;
+    r.app.close_now(uid);
+    r.app.run(&ctx, Cmd::Compare);
+    r.step(vec![]);
+    r.key(NONE, Key::Escape);
+    assert!(r.app.compare.is_none());
+    r.finish();
+}
