@@ -157,6 +157,8 @@ pub struct App {
     find: FindBar,
     folder_find: FolderFind,
     compare: Option<compare::Compare>,
+    /// Shows only the text, without what is around it.
+    alone: bool,
     steps: steps::Steps,
     palette: Option<Palette>,
     modal: Option<Modal>,
@@ -228,6 +230,7 @@ impl App {
             find: FindBar::default(),
             folder_find: FolderFind::default(),
             compare: None,
+            alone: false,
             steps: Default::default(),
             palette: None,
             modal: None,
@@ -750,6 +753,10 @@ impl App {
                 let on = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
+            Cmd::Focus => {
+                self.alone ^= true;
+                self.focus_editor = true;
+            }
             Cmd::Settings => self.modal = Some(Modal::Settings),
             Cmd::About => self.modal = Some(Modal::About),
             Cmd::CopyPath => {
@@ -1250,7 +1257,7 @@ impl App {
                 &[
                     &[Palette],
                     &[Wrap, LineNumbers, Whitespace, Sidebar],
-                    &[ZoomIn, ZoomOut, ZoomReset, FullScreen],
+                    &[ZoomIn, ZoomOut, ZoomReset, FullScreen, Focus],
                     &[About],
                 ],
             ),
@@ -2113,22 +2120,38 @@ impl App {
 
         let mut out = vec![];
         hexa_ui::strip(ui, &hexa_ui::TYPES);
-        self.menu_bar(ui, &mut out);
+        let alone = self.alone && self.compare.is_none();
+        if alone {
+            Panel::top("alone").frame(Frame::new().fill(t.bg).inner_margin(Margin::symmetric(8, 4))).show_separator_line(false).show(ui, |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(Button::new(egui::RichText::new("Show everything").weak()).frame(false)).on_hover_text("Shift+F11").clicked() {
+                        out.push(Cmd::Focus);
+                    }
+                });
+            });
+        } else {
+            self.menu_bar(ui, &mut out);
+        }
         let typing = self.touch && self.docs[self.active].view.typing;
         // A phone with an open keyboard has no room to spare.
-        if !(typing && self.narrow) {
+        if !(typing && self.narrow) && !alone {
             self.status_bar(ui);
         }
         if self.touch && self.compare.is_none() {
             self.key_bar(ui, &mut out);
         }
         // Closed panels are called too, because they slide away first.
-        self.sidebar(ui, &mut out);
-        self.tab_bar(ui, t, &mut out);
+        if !alone {
+            self.sidebar(ui, &mut out);
+            self.tab_bar(ui, t, &mut out);
+        }
         self.find_bar(ui);
         self.folder_find_panel(ui);
         self.update_matches();
-        CentralPanel::default().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
+        // Lines of about 100 letters in the middle are easy to read.
+        let side = if alone { ((ctx.content_rect().width() - self.settings.font_size * 62.0) / 2.0).clamp(0.0, 1000.0) } else { 0.0 };
+        let margin = egui::Margin { left: side.min(120.0) as i8, right: side.min(120.0) as i8, ..Default::default() };
+        CentralPanel::default().frame(Frame::new().fill(t.bg).inner_margin(margin)).show(ui, |ui| {
             if self.compare.is_some() {
                 ui.memory_mut(|m| m.surrender_focus(Id::unique("editor")));
                 return self.compare_ui(ui, t, &mut out);

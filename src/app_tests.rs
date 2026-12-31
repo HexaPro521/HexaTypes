@@ -220,6 +220,21 @@ fn snippets() {
 }
 
 #[test]
+fn only_the_text() {
+    let mut r = Rig::new("alone");
+    r.text("a");
+    r.key(SHIFT, Key::F11);
+    r.step(vec![]);
+    assert!(r.app.alone);
+    r.text("b");
+    r.key(SHIFT, Key::F11);
+    r.text("c");
+    assert!(!r.app.alone);
+    assert_eq!(r.body(), "abc");
+    r.finish();
+}
+
+#[test]
 fn recorded_steps() {
     let mut r = Rig::new("steps");
     let ctx = r.ctx.clone();

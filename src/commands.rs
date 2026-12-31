@@ -13,7 +13,7 @@ pub enum Cmd {
     Upper, Lower, Title, SortAsc, SortDesc, Unique, Reverse, Trim, TabsToSpaces, SpacesToTabs, JsonFormat, JsonMinify,
     NumberLines, Base64Encode, Base64Decode, UrlEncode, UrlDecode, Record, Play, PlayAll,
     Find, Replace, FindNext, FindPrev, FindInFiles, GotoLine, Bracket, QuickOpen, Palette, Mark, NextMark, PrevMark, ClearMarks,
-    Wrap, Whitespace, LineNumbers, Sidebar, ZoomIn, ZoomOut, ZoomReset, FullScreen, Settings, CopyPath, Reveal, Compare, About,
+    Wrap, Whitespace, LineNumbers, Sidebar, ZoomIn, ZoomOut, ZoomReset, FullScreen, Focus, Settings, CopyPath, Reveal, Compare, About,
 }
 
 const C: u8 = 1;
@@ -136,6 +136,7 @@ pub static ALL: &[Def] = &[
     g(Cmd::ZoomOut, "Zoom Out", &[(C, Key::Minus)]),
     g(Cmd::ZoomReset, "Reset Zoom", &[(C, Key::Num0)]),
     g(Cmd::FullScreen, "Full Screen", &[(0, Key::F11)]),
+    g(Cmd::Focus, "Only the Text", &[(S, Key::F11)]),
     g(Cmd::Settings, "Settings…", &[(C, Key::Comma)]),
     g(Cmd::CopyPath, "Copy File Path", &[]),
     g(Cmd::Reveal, REVEAL, &[]),

@@ -14,6 +14,7 @@ short, and turns text into Base64 or parts of web addresses and back.
 F7 goes to the next difference, and the arrows copy one difference to the other file. A double click goes to that line.
 
 **Settings > Snippets** turns short words into longer text: type the word and press Tab.
+**View > Only the Text** (Shift+F11) hides everything around the text.
 
 **Edit > Steps** records what you type and do (Shift+F8 starts and ends it), and F8 does it again. Ctrl+F8 repeats it to the end
 of the file, for example to change every line in the same way. One undo takes a whole repetition back.
