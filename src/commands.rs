@@ -11,7 +11,7 @@ pub enum Cmd {
     Undo, Redo, Cut, Copy, Paste, SelectAll, SelectLine, AddNext, SelectOccurrences, CaretUp, CaretDown, SplitLines,
     Duplicate, DeleteLine, MoveUp, MoveDown, Join, Indent, Outdent, Comment, Newline,
     Upper, Lower, Title, SortAsc, SortDesc, Unique, Reverse, Trim, TabsToSpaces, SpacesToTabs, JsonFormat, JsonMinify,
-    NumberLines, Base64Encode, Base64Decode, UrlEncode, UrlDecode,
+    NumberLines, Base64Encode, Base64Decode, UrlEncode, UrlDecode, Record, Play, PlayAll,
     Find, Replace, FindNext, FindPrev, FindInFiles, GotoLine, Bracket, QuickOpen, Palette, Mark, NextMark, PrevMark, ClearMarks,
     Wrap, Whitespace, LineNumbers, Sidebar, ZoomIn, ZoomOut, ZoomReset, FullScreen, Settings, CopyPath, Reveal, Compare, About,
 }
@@ -112,6 +112,9 @@ pub static ALL: &[Def] = &[
     e(Cmd::Base64Decode, "Decode Base64", &[]),
     e(Cmd::UrlEncode, "Encode for Web Addresses", &[]),
     e(Cmd::UrlDecode, "Decode Web Address", &[]),
+    g(Cmd::Record, "Record Steps", &[(S, Key::F8)]),
+    g(Cmd::Play, "Repeat Steps", &[(0, Key::F8)]),
+    g(Cmd::PlayAll, "Repeat Steps to End of File", &[(C, Key::F8)]),
     g(Cmd::Find, "Find", &[(C, Key::F)]),
     g(Cmd::Replace, "Replace", &[(C, Key::H)]),
     g(Cmd::FindNext, "Find Next", &[(0, Key::F3)]),

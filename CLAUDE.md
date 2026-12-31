@@ -6,6 +6,7 @@ It is one of the Hexa apps, which look and work alike. `README.md` says what it 
 ## Code
 - `buffer.rs`: text, selections, undo, edits. `layout.rs`, `editor.rs`: wrapping, input, drawing.
 - `diff.rs`, `app/compare.rs`: finding and showing the differences between two files.
+- `app/steps.rs`: recording steps and doing them again.
 - `syntax.rs`: highlighting (`LANGS`). `commands.rs`: every command and shortcut. `fileio.rs`: encodings, safe saving.
 - `app.rs`: the window; `app/native.rs` and `app/web.rs` (with `web/host.js`): what differs between systems.
 

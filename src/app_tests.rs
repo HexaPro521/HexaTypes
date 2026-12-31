@@ -194,6 +194,106 @@ fn json_and_bookmarks() {
 }
 
 #[test]
+fn recorded_steps() {
+    let mut r = Rig::new("steps");
+    let ctx = r.ctx.clone();
+    r.app.settings.wrap = true;
+    r.step(vec![Event::Paste("one\ntwo\n\nthree\nfour".into())]);
+    r.key(CTRL, Key::Home);
+    r.key(NONE, Key::F8);
+    assert!(r.app.toasts.last().unwrap().text.contains("Nothing is recorded"));
+    // Every line gets a sign in front and behind, also the last one.
+    r.key(SHIFT, Key::F8);
+    r.text("- ");
+    r.key(NONE, Key::End);
+    r.text("!");
+    r.key(NONE, Key::ArrowDown);
+    r.key(NONE, Key::Home);
+    r.key(SHIFT, Key::F8);
+    assert_eq!(r.body(), "- one!\ntwo\n\nthree\nfour");
+    r.key(NONE, Key::F8);
+    assert_eq!(r.body(), "- one!\n- two!\n\nthree\nfour");
+    r.key(CTRL, Key::Z);
+    assert_eq!((r.body().as_str(), r.app.docs[0].buf.line_col()), ("- one!\ntwo\n\nthree\nfour", (2, 1)));
+    r.key(CTRL, Key::F8);
+    assert_eq!(r.body(), "- one!\n- two!\n- !\n- three!\n- four!");
+    assert_eq!(r.app.toasts.last().unwrap().text, "Repeated 4 times.");
+    r.key(CTRL, Key::Z);
+    assert_eq!(r.body(), "- one!\ntwo\n\nthree\nfour");
+    r.key(CTRL, Key::Y);
+    assert!(r.body().ends_with("- four!"));
+
+    // The same however the steps end, and with an empty line at the end of the file.
+    for (end, text) in [("home", "a\nbb\nc"), ("end", "a\nbb\nc"), ("none", "a\nbb\nc"), ("home", "a\nbb\nc\n"), ("end", "a\nbb\nc\n")] {
+        r.key(CTRL, Key::A);
+        r.step(vec![Event::Paste(text.into())]);
+        r.key(CTRL, Key::Home);
+        r.app.run(&ctx, Cmd::Record);
+        if end != "none" {
+            r.key(NONE, Key::End);
+        }
+        r.text("+");
+        r.key(NONE, Key::ArrowDown);
+        if end == "home" {
+            r.key(NONE, Key::Home);
+        }
+        r.app.run(&ctx, Cmd::Record);
+        r.app.run(&ctx, Cmd::PlayAll);
+        let body = r.body();
+        assert_eq!(body.matches('+').count(), 3, "{end}: {body:?}");
+        assert!(body.lines().all(|l| l.matches('+').count() == 1), "{end}: {body:?}");
+    }
+
+    // With a search it ends at the last place found, and does not start again at the top.
+    r.key(CTRL, Key::A);
+    r.step(vec![Event::Paste("a cat, a cat\nno\ncat and dog and more".into())]);
+    r.key(CTRL, Key::Home);
+    r.app.find.query.text = "cat".into();
+    r.app.run(&ctx, Cmd::Record);
+    r.key(NONE, Key::F3);
+    r.app.find.open = false;
+    r.app.focus_editor = true;
+    r.step(vec![]);
+    r.text("big cat");
+    r.app.run(&ctx, Cmd::Record);
+    assert_eq!(r.body(), "a big cat, a cat\nno\ncat and dog and more");
+    r.app.run(&ctx, Cmd::PlayAll);
+    assert_eq!(r.body(), "a big cat, a big cat\nno\nbig cat and dog and more");
+
+    // Nothing left to find: nothing happens to the rest.
+    r.key(CTRL, Key::Home);
+    r.app.find.query.text = "dog".into();
+    r.app.run(&ctx, Cmd::Record);
+    r.app.run(&ctx, Cmd::FindNext);
+    r.app.find.open = false;
+    r.app.focus_editor = true;
+    r.step(vec![]);
+    r.key(NONE, Key::Delete);
+    r.app.run(&ctx, Cmd::Record);
+    let now = r.body();
+    assert_eq!(now, "a big cat, a big cat\nno\nbig cat and  and more");
+    r.app.run(&ctx, Cmd::PlayAll);
+    assert_eq!(r.body(), now);
+
+    // What the steps copy is what they paste.
+    r.key(CTRL, Key::A);
+    r.step(vec![Event::Paste("a,1\nb,2\nc,3".into())]);
+    r.key(CTRL, Key::Home);
+    r.app.run(&ctx, Cmd::Record);
+    r.key(SHIFT, Key::ArrowRight);
+    r.step(vec![Event::Cut]);
+    let cut = r.copied.clone();
+    r.key(NONE, Key::End);
+    r.step(vec![Event::Paste(cut)]);
+    r.key(NONE, Key::ArrowDown);
+    r.key(NONE, Key::Home);
+    r.app.run(&ctx, Cmd::Record);
+    r.app.run(&ctx, Cmd::PlayAll);
+    assert_eq!(r.body(), ",1a\n,2b\n,3c");
+    r.finish();
+}
+
+#[test]
 fn mouse_selection() {
     let mut r = Rig::new("mouse");
     r.step(vec![Event::Paste("hello world\nsecond line\nthird".into())]);

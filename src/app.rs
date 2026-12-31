@@ -23,6 +23,7 @@ use crate::syntax::{self, Syntax};
 use crate::theme::{self, Theme};
 
 mod compare;
+mod steps;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
@@ -156,6 +157,7 @@ pub struct App {
     find: FindBar,
     folder_find: FolderFind,
     compare: Option<compare::Compare>,
+    steps: steps::Steps,
     palette: Option<Palette>,
     modal: Option<Modal>,
     closing: VecDeque<u64>,
@@ -226,6 +228,7 @@ impl App {
             find: FindBar::default(),
             folder_find: FolderFind::default(),
             compare: None,
+            steps: Default::default(),
             palette: None,
             modal: None,
             closing: VecDeque::new(),
@@ -556,8 +559,14 @@ impl App {
         if self.compare_run(cmd) {
             return;
         }
+        self.steps.command(cmd);
+        if self.steps.on && matches!(cmd, Cmd::Undo | Cmd::Redo) {
+            self.toast("Undoing is not recorded. After a mistake, record again.", false);
+        }
         match cmd {
             Cmd::Compare => self.start_compare(),
+            Cmd::Record => self.record(),
+            Cmd::Play | Cmd::PlayAll => self.play(ctx, cmd == Cmd::PlayAll),
             Cmd::New => self.new_doc(),
             Cmd::Open => self.open_dialog(),
             Cmd::OpenFolder => self.open_folder_dialog(),
@@ -1180,6 +1189,7 @@ impl App {
             Cmd::Whitespace => Some(s.whitespace),
             Cmd::LineNumbers => Some(s.line_numbers),
             Cmd::Sidebar => Some(s.sidebar),
+            Cmd::Record => Some(self.steps.on),
             _ => None,
         };
         let doc = &self.docs[self.active];
@@ -1281,6 +1291,11 @@ impl App {
                                     SpacesToTabs, NumberLines, JsonFormat, JsonMinify, Base64Encode, Base64Decode,
                                     UrlEncode, UrlDecode,
                                 ] {
+                                    self.menu_item(ui, c, out);
+                                }
+                            });
+                            ui.menu_button("Steps", |ui| {
+                                for c in [Record, Play, PlayAll] {
                                     self.menu_item(ui, c, out);
                                 }
                             });
@@ -1459,6 +1474,9 @@ impl App {
                 let place = if self.narrow { format!("{l}:{c}") } else { format!("Ln {l}, Col {c}") };
                 if ui.add(Button::new(place).frame(false)).on_hover_text("Go to line").clicked() {
                     out.push(Cmd::GotoLine);
+                }
+                if self.steps.on && ui.add(Button::new(RichText::new("● Recording").color(ui.visuals().error_fg_color)).frame(false)).on_hover_text("Click to end").clicked() {
+                    out.push(Cmd::Record);
                 }
                 let chars: usize = d.buf.sels.iter().map(|s| s.end() - s.start()).sum();
                 if d.buf.sels.len() > 1 && !self.narrow {
@@ -1930,11 +1948,13 @@ impl App {
                         let d = &mut self.docs[self.active];
                         if key(ui, "Tab") {
                             d.buf.tab_key();
+                            self.steps.key(Key::Tab, false);
                             d.view.reveal = true;
                         }
-                        for (s, m) in [("←", Motion::Left), ("→", Motion::Right), ("↑", Motion::Up(1)), ("↓", Motion::Down(1))] {
+                        for (s, m, k) in [("←", Motion::Left, Key::ArrowLeft), ("→", Motion::Right, Key::ArrowRight), ("↑", Motion::Up(1), Key::ArrowUp), ("↓", Motion::Down(1), Key::ArrowDown)] {
                             if key(ui, s) {
                                 d.buf.motion(m, extend);
+                                self.steps.key(k, extend);
                                 d.view.reveal = true;
                             }
                         }
@@ -1949,6 +1969,7 @@ impl App {
                         for c in SYMBOLS.chars() {
                             if key(ui, c.encode_utf8(&mut [0; 4])) {
                                 self.docs[self.active].buf.type_text(&c.to_string(), self.settings.auto_close);
+                                self.steps.text(c);
                                 self.docs[self.active].view.reveal = true;
                             }
                         }
@@ -2113,6 +2134,9 @@ impl App {
                 touch: self.touch,
                 extend: self.shift,
             };
+            if ui.memory(|m| m.has_focus(id)) {
+                ui.input(|i| self.steps.events(&i.events, d.view.composing()));
+            }
             let r = editor::show(ui, id, &mut d.buf, &mut d.view, &cfg, &mut self.line_clip);
             r.context_menu(|ui| {
                 for c in [Cmd::Cut, Cmd::Copy, Cmd::Paste, Cmd::SelectAll] {

@@ -13,6 +13,9 @@ short, and turns text into Base64 or parts of web addresses and back.
 **Search > Compare Files** shows two open files next to each other, on a phone in one column. Changed words are marked,
 F7 goes to the next difference, and the arrows copy one difference to the other file. A double click goes to that line.
 
+**Edit > Steps** records what you type and do (Shift+F8 starts and ends it), and F8 does it again. Ctrl+F8 repeats it to the end
+of the file, for example to change every line in the same way. One undo takes a whole repetition back.
+
 Unsaved text is kept: closing the window never asks, and everything is back at
 the next start. Settings, session and backups live in `%APPDATA%\HexaTypes`,
 `~/Library/Application Support/HexaTypes` or `~/.config/HexaTypes`

@@ -395,6 +395,32 @@ impl Buffer {
         self.next_id += 1;
     }
 
+    /// How many steps can be undone. What follows is a step of its own.
+    pub fn history(&mut self) -> usize {
+        self.break_group = true;
+        self.undo.len()
+    }
+    /// Makes one step of all that follow the first `from`.
+    pub fn join_history(&mut self, from: usize) {
+        self.break_group = true;
+        if self.undo.len() > from + 1 {
+            let rest = self.undo.split_off(from + 1);
+            let g = &mut self.undo[from];
+            g.kind = Kind::Other;
+            for r in rest {
+                g.changes.extend(r.changes);
+                (g.after, g.id) = (r.after, r.id);
+            }
+        }
+    }
+    /// Undoes what follows the first `from` steps, as if it had never been.
+    pub fn take_back(&mut self, from: usize) {
+        while self.undo.len() > from {
+            self.undo();
+            self.redo.pop();
+        }
+    }
+
     pub fn undo(&mut self) {
         if self.read_only {
             return;

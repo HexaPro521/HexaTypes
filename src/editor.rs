@@ -69,6 +69,10 @@ pub struct View {
 }
 
 impl View {
+    /// A word is not finished yet, as with many keyboards of phones and of Asian languages.
+    pub fn composing(&self) -> bool {
+        !self.preedit.is_empty()
+    }
     fn glide_by(&mut self, rows: f64) {
         self.target = Some(self.target.unwrap_or(self.scroll) + rows);
     }
@@ -403,6 +407,16 @@ fn touch(
         view.scroll_x -= view.fling.x * dt;
         view.fling *= (-3.5 * dt).exp();
         ui.ctx().request_repaint();
+    }
+}
+
+/// Does something again that was recorded.
+pub fn again(e: &Event, buf: &mut Buffer, view: &mut View, syn: &Syntax, auto_close: bool) {
+    match e {
+        Event::Text(t) => buf.type_text(t, auto_close),
+        Event::Ime(ImeEvent::DeleteSurrounding { before_chars, after_chars }) => buf.delete_around(*before_chars, *after_chars),
+        Event::Key { key, modifiers, .. } => on_key(*key, *modifiers, buf, view, syn),
+        _ => {}
     }
 }
 
