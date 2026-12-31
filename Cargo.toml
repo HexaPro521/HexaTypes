@@ -1,6 +1,6 @@
 [package]
 name = "hexatypes"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 license = "0BSD"
 description = "A fast text editor for Windows, macOS, Linux, Android and the web"
