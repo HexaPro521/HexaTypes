@@ -1,6 +1,6 @@
 // Keeps the editor working offline. Online, the newest version always wins.
 const CACHE = "hexatypes";
-const FILES = ["./", "main.js", "host.js", "icon.svg", "manifest.webmanifest", "pkg/hexatypes.js", "pkg/hexatypes_bg.wasm"];
+const FILES = ["./", "main.js", "host.js", "icon.svg", "icon-192.png", "manifest.webmanifest", "pkg/hexatypes.js", "pkg/hexatypes_bg.wasm"];
 addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
   skipWaiting();
