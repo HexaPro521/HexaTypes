@@ -37,6 +37,8 @@ pub struct Settings {
     pub final_newline: bool,
     pub sidebar: bool,
     pub animations: bool,
+    /// A short word, and the text that the Tab key makes of it.
+    pub snippets: Vec<(String, String)>,
     /// Used at the next start.
     pub graphics: Graphics,
 }
@@ -66,6 +68,7 @@ impl Default for Settings {
             final_newline: false,
             sidebar: true,
             animations: !reduced_motion(),
+            snippets: vec![],
             graphics: Graphics::Automatic,
         }
     }

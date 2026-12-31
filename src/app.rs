@@ -1913,6 +1913,27 @@ impl App {
         ] {
             ui.checkbox(v, label);
         }
+        ui.add_space(16.0);
+        ui.heading("Snippets");
+        ui.label("Type the short word in a file and press Tab to get the text. $0 in the text is where you go on typing.");
+        ui.add_space(6.0);
+        let mut gone = None;
+        for (i, (name, text)) in s.snippets.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(name).id_salt(("snippet", i)).hint_text("Short word").desired_width(130.0));
+                if ui.button("Delete").on_hover_text("Delete this snippet").clicked() {
+                    gone = Some(i);
+                }
+            });
+            ui.add(TextEdit::multiline(text).id_salt(("snippet text", i)).hint_text("Its text").code_editor().desired_rows(2).desired_width(460.0_f32.min(ui.available_width())));
+            ui.add_space(8.0);
+        }
+        if let Some(i) = gone {
+            s.snippets.remove(i);
+        }
+        if ui.button("Add a snippet").clicked() {
+            s.snippets.push(Default::default());
+        }
         ui.add_space(12.0);
     }
 
@@ -2136,6 +2157,9 @@ impl App {
             };
             if ui.memory(|m| m.has_focus(id)) {
                 ui.input(|i| self.steps.events(&i.events, d.view.composing()));
+            }
+            if *d.buf.snippets != self.settings.snippets {
+                d.buf.snippets = std::sync::Arc::new(self.settings.snippets.clone());
             }
             let r = editor::show(ui, id, &mut d.buf, &mut d.view, &cfg, &mut self.line_clip);
             r.context_menu(|ui| {

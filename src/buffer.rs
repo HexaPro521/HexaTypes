@@ -116,6 +116,8 @@ pub struct Buffer {
     pub read_only: bool,
     pub tab: usize,
     pub spaces: bool,
+    /// Short words, and what the Tab key makes of them.
+    pub snippets: std::sync::Arc<Vec<(String, String)>>,
     wrap: WrapMap,
     /// Lexer state at the start of each line, valid as far as it goes.
     pub lex: Vec<LexState>,
@@ -149,6 +151,7 @@ impl Buffer {
             break_group: false,
             version: 0,
             read_only: false,
+            snippets: Default::default(),
             tab: 4,
             spaces: true,
             wrap: WrapMap::default(),
@@ -1135,7 +1138,41 @@ impl Buffer {
         out
     }
 
+    /// Turns the short word in front of every caret into its text. `$0` in it says where the caret goes.
+    /// Does nothing unless all carets stand behind such a word.
+    fn expand(&mut self) -> bool {
+        let known = self.snippets.clone();
+        if known.is_empty() || self.read_only {
+            return false;
+        }
+        let (mut edits, mut sels, mut delta) = (vec![], vec![], 0isize);
+        for s in &self.sels {
+            let ls = self.line_start(self.line_of(s.head));
+            let line = self.text(ls..s.head);
+            // Up to the space before it, or only the letters and digits: "(for" also ends with "for".
+            let space = line.rsplit(char::is_whitespace).next().unwrap_or("");
+            let plain = &line[line.rfind(|c| class(c) != 2).map_or(0, |i| i + line[i..].chars().next().map_or(0, char::len_utf8))..];
+            let Some((name, text)) = known.iter().find(|k| s.is_empty() && !k.0.is_empty() && k.0 == space).or_else(|| known.iter().find(|k| s.is_empty() && !k.0.is_empty() && k.0 == plain)) else { return false };
+            // The next lines start as far to the right as this one.
+            let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+            let mut text = text.replace("\r\n", "\n").replace('\n', &format!("\n{indent}"));
+            let caret = text.find("$0").map(|i| {
+                text.replace_range(i..i + 2, "");
+                text[..i].chars().count()
+            });
+            let (n, start) = (text.chars().count(), s.head - name.chars().count());
+            sels.push(Sel::caret((start as isize + delta) as usize + caret.unwrap_or(n)));
+            delta += n as isize - (s.head - start) as isize;
+            edits.push((start, s.head, text));
+        }
+        self.edit(edits, After::Set(sels), Kind::Other);
+        true
+    }
+
     pub fn tab_key(&mut self) {
+        if self.expand() {
+            return;
+        }
         let multi = self.sels.iter().any(|s| self.line_of(s.start()) != self.line_of(s.end()));
         if multi {
             self.indent();

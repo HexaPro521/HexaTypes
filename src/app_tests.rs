@@ -194,6 +194,32 @@ fn json_and_bookmarks() {
 }
 
 #[test]
+fn snippets() {
+    let mut r = Rig::new("snippets");
+    r.app.settings.auto_close = false;
+    r.app.settings.snippets = vec![("fn".into(), "fn $0() {\n    todo!()\n}".into()), ("mail".into(), "Kind regards".into()), (String::new(), "never".into())];
+    r.text("  fn");
+    r.key(NONE, Key::Tab);
+    assert_eq!(r.body(), "  fn () {\n      todo!()\n  }");
+    // The caret waits at the mark, and one step back brings the word again.
+    r.text("a");
+    assert_eq!(r.body(), "  fn a() {\n      todo!()\n  }");
+    r.key(CTRL, Key::Z);
+    r.key(CTRL, Key::Z);
+    assert_eq!(r.body(), "  fn");
+    // Behind a sign, and with letters outside of English.
+    r.key(CTRL, Key::A);
+    r.step(vec![Event::Paste("é(mail".into())]);
+    r.key(NONE, Key::Tab);
+    assert_eq!(r.body(), "é(Kind regards");
+    // Other words get a normal tab.
+    r.text(" xmail");
+    r.key(NONE, Key::Tab);
+    assert!(r.body().starts_with("é(Kind regards xmail ") && r.body().trim_end().ends_with("xmail"));
+    r.finish();
+}
+
+#[test]
 fn recorded_steps() {
     let mut r = Rig::new("steps");
     let ctx = r.ctx.clone();
