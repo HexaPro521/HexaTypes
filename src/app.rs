@@ -157,6 +157,8 @@ pub struct App {
     find: FindBar,
     folder_find: FolderFind,
     compare: Option<compare::Compare>,
+    /// The window "Ask HexaAI", and the file and the part of it that it is about.
+    ai: Option<(hexa_ai_client::Helper, u64, std::ops::Range<usize>)>,
     /// Shows only the text, without what is around it.
     alone: bool,
     steps: steps::Steps,
@@ -230,6 +232,7 @@ impl App {
             find: FindBar::default(),
             folder_find: FolderFind::default(),
             compare: None,
+            ai: None,
             alone: false,
             steps: Default::default(),
             palette: None,
@@ -568,6 +571,7 @@ impl App {
         }
         match cmd {
             Cmd::Compare => self.start_compare(),
+            Cmd::AskAi => self.ask_ai(),
             Cmd::Record => self.record(),
             Cmd::Play | Cmd::PlayAll => self.play(ctx, cmd == Cmd::PlayAll),
             Cmd::New => self.new_doc(),
@@ -780,8 +784,43 @@ impl App {
         self.settings.font_size = (self.settings.font_size + by).clamp(6.0, 60.0);
     }
 
+    /// About the chosen text. With several carets, about the last one.
+    fn ask_ai(&mut self) {
+        if !hexa_ai_client::HERE {
+            return;
+        }
+        let d = &self.docs[self.active];
+        let s = d.buf.main();
+        let r = s.start()..s.end();
+        let text = d.buf.text(r.clone());
+        // Plain text is a matter of writing, everything else of code.
+        let kind = if d.syntax.name == "Plain Text" || d.syntax.name == "Markdown" { hexa_ai_client::Kind::Writing } else { hexa_ai_client::Kind::Code };
+        self.ai = Some((hexa_ai_client::Helper::new(kind, text), d.uid, r));
+    }
+    fn ai_ui(&mut self, ctx: &Context) {
+        let Some((mut ai, uid, r)) = self.ai.take() else { return };
+        let mut open = true;
+        let put = ai.show(ctx, &hexa_ui::TYPES, &mut open);
+        if let (Some(put), Some(i)) = (put, self.index(uid)) {
+            let b = &mut self.docs[i].buf;
+            let (at, t) = match put {
+                hexa_ai_client::Put::Instead(t) => (r, t),
+                hexa_ai_client::Put::Behind(t) => (r.end..r.end, format!("\n{t}")),
+            };
+            // The file can have been loaded again meanwhile.
+            let end = b.len();
+            b.select(at.start.min(end), at.end.min(end));
+            b.insert(&t.replace("\r\n", "\n"));
+            self.focus_editor = true;
+        } else if open {
+            self.ai = Some((ai, uid, r));
+        } else {
+            self.focus_editor = true;
+        }
+    }
+
     fn shortcuts(&mut self, ctx: &Context) {
-        if self.modal.is_some() {
+        if self.modal.is_some() || self.ai.is_some() {
             return;
         }
         let editor = ctx.memory(|m| m.has_focus(Id::unique("editor")));
@@ -1239,6 +1278,7 @@ impl App {
                     &[Cut, Copy, Paste],
                     &[Duplicate, DeleteLine, MoveUp, MoveDown, Join],
                     &[Comment, Indent, Outdent],
+                    if hexa_ai_client::HERE { &[AskAi] } else { &[] },
                 ],
             ),
             (
@@ -2158,7 +2198,7 @@ impl App {
             }
             let d = &mut self.docs[self.active];
             let id = Id::unique("editor");
-            let overlay = self.palette.is_some() || self.modal.is_some();
+            let overlay = self.palette.is_some() || self.modal.is_some() || self.ai.is_some();
             if overlay {
                 ui.memory_mut(|m| m.surrender_focus(id));
             }
@@ -2204,6 +2244,7 @@ impl App {
         }
         self.palette_ui(&ctx);
         self.modal_ui(&ctx);
+        self.ai_ui(&ctx);
         self.toasts_ui(&ctx);
 
         let d = &self.docs[self.active];
@@ -2258,6 +2299,9 @@ fn tail(ui: &mut Ui, inline: bool, add: impl FnOnce(&mut Ui)) {
 
 /// Commands that make no sense in a browser are hidden there.
 fn available(cmd: Cmd) -> bool {
+    if cmd == Cmd::AskAi {
+        return hexa_ai_client::HERE;
+    }
     !cfg!(target_arch = "wasm32")
         || !matches!(cmd, Cmd::Exit | Cmd::Reveal | Cmd::CopyPath | Cmd::FullScreen) && (cmd != Cmd::OpenFolder || can_open_folder())
 }

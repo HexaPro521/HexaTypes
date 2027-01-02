@@ -13,7 +13,7 @@ pub enum Cmd {
     Upper, Lower, Title, SortAsc, SortDesc, Unique, Reverse, Trim, TabsToSpaces, SpacesToTabs, JsonFormat, JsonMinify,
     NumberLines, Base64Encode, Base64Decode, UrlEncode, UrlDecode, Record, Play, PlayAll,
     Find, Replace, FindNext, FindPrev, FindInFiles, GotoLine, Bracket, QuickOpen, Palette, Mark, NextMark, PrevMark, ClearMarks,
-    Wrap, Whitespace, LineNumbers, Sidebar, ZoomIn, ZoomOut, ZoomReset, FullScreen, Focus, Settings, CopyPath, Reveal, Compare, About,
+    Wrap, Whitespace, LineNumbers, Sidebar, ZoomIn, ZoomOut, ZoomReset, FullScreen, Focus, Settings, CopyPath, Reveal, Compare, AskAi, About,
 }
 
 const C: u8 = 1;
@@ -141,6 +141,7 @@ pub static ALL: &[Def] = &[
     g(Cmd::CopyPath, "Copy File Path", &[]),
     g(Cmd::Reveal, REVEAL, &[]),
     g(Cmd::Compare, "Compare Files…", &[]),
+    g(Cmd::AskAi, "Ask HexaAI…", &[(C | S, Key::A)]),
     g(Cmd::About, "About HexaTypes", &[]),
 ];
 

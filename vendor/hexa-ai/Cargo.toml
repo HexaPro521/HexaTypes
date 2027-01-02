@@ -1,0 +1,12 @@
+[package]
+name = "hexa-ai-client"
+version = "1.0.0"
+edition = "2024"
+description = "Lets the Hexa apps ask HexaAI, which runs on the same computer"
+publish = false
+
+# Change this crate in Software/Shared, then run Shared/sync.ps1. The copies in vendor/ are replaced.
+[dependencies]
+egui = { version = "0.38", default-features = false }
+hexa-ui = { path = "../hexa-ui" }
+serde_json = "1"

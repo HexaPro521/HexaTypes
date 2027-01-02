@@ -47,6 +47,9 @@ browser itself runs on the interface of the system.
 On Macs the shortcuts use Cmd, and Option moves by words. File dialogs on Linux need
 `xdg-desktop-portal` (part of most desktops) or `zenity`.
 
+**Ask HexaAI** (in the menu) improves, shortens, translates or explains the chosen text, or writes something new. The AI runs on
+the same computer: HexaAI must be started there. Nothing goes over the internet. Not on the website or on Android.
+
 ## Website and Android app
 
     tools\build.ps1 web         # dist\web: copy to any static web host (https)

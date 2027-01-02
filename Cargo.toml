@@ -1,6 +1,6 @@
 [package]
 name = "hexatypes"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 license = "0BSD"
 description = "A fast text editor for Windows, macOS, Linux, Android and the web"
@@ -8,6 +8,7 @@ build = "build.rs"
 
 [dependencies]
 hexa-ui = { path = "vendor/hexa-ui" }
+hexa-ai-client = { path = "vendor/hexa-ai" }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
 encoding_rs = "0.8"
 regex = "1"

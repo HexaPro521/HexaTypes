@@ -835,3 +835,27 @@ fn compare_and_copy() {
     assert!(r.app.compare.is_none());
     r.finish();
 }
+
+#[test]
+fn hexa_ai_changes_the_chosen_code() {
+    let mut r = Rig::new("ai");
+    let i = r.app.active;
+    r.app.docs[i].buf.insert("let a = 1;\nlet b = 2;\n");
+    r.app.docs[i].buf.select(11, 21);
+    r.app.ask_ai();
+    let (at, asked) = hexa_ai_client::stand_in(hexa_ai_client::said("```js\nlet b = 3;\n```"));
+    r.app.ai.as_mut().unwrap().0.at = Some(at);
+    r.step(vec![]);
+    r.step(vec![Event::Text("Three".into())]);
+    r.step(vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: NONE }]);
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        r.step(vec![]);
+        if r.app.ai.as_ref().is_some_and(|a| !a.0.busy()) {
+            break;
+        }
+    }
+    assert!(asked.recv_timeout(std::time::Duration::from_secs(2)).unwrap().contains("let b = 2;"));
+    // Nothing of what was typed went into the file.
+    assert_eq!(r.app.docs[i].buf.text(0..r.app.docs[i].buf.len()), "let a = 1;\nlet b = 2;\n");
+}
